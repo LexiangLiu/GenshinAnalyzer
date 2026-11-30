@@ -59,7 +59,16 @@
     .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
     .field { display: grid; gap: 7px; color: #c7d2d9; font-size: 12px; }
     .field.full { grid-column: 1 / -1; }
-    .field input { width: 100%; color: var(--text); background: #0e141b; border: 1px solid #334351; border-radius: 9px; padding: 10px 11px; outline: none; }
+    .field input, .field select, .field textarea { width: 100%; min-width: 0; color: var(--text); background: #0e141b; border: 1px solid #334351; border-radius: 9px; padding: 10px 11px; outline: none; }
+    .field textarea { resize: vertical; }
+    .snapshot-character { padding: 8px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+    #resource-panel { margin-top: 18px; scroll-margin-top: 18px; }
+    .resource-workspace { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); align-items: start; gap: 24px; }
+    #resource-snapshot-roster { min-width: 0; margin: 12px 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+    #resource-snapshot-roster legend { padding: 0 5px; color: var(--muted); }
+    #resource-plan-results h3 { margin: 0; overflow-wrap: anywhere; }
+    #resource-plan-results .resource-line { padding: 6px 0; border-bottom: 1px solid var(--line); }
+    #resource-loop-results { overflow-wrap: anywhere; }
     .field input:focus { border-color: #5da991; box-shadow: 0 0 0 3px rgba(89, 182, 152, .11); }
     .field-hint { color: #71818d; font-size: 11px; line-height: 1.45; }
     .button { border: 0; border-radius: 10px; padding: 11px 15px; color: #0c1715; background: var(--accent); font-weight: 750; transition: transform .15s, background .15s; }
@@ -230,6 +239,7 @@
       .hero { grid-template-columns: 1fr; }
       .hero-note { max-width: 660px; }
       .grid { grid-template-columns: 1fr; }
+      .resource-workspace { grid-template-columns: 1fr; gap: 16px; }
       .roster { max-height: 360px; }
     }
     @media (max-width: 600px) {
@@ -268,7 +278,8 @@
       <div>
         <div class="eyebrow">Experiment acceptance workbench</div>
         <h1>实验效果验收台</h1>
-        <p>从拟真账号和库存生成开始，检查单角色或多角色联合配装，再把优化结果衔接到秘境与树脂收益规划。每一步都调用仓库现有模拟器和优化器。</p>
+        <p>模拟账号可用于配装与刷本规划。本地账号快照可用于核算养成材料和库存缺口。</p>
+        <a class="button secondary" href="#resource-panel">使用本地账号快照</a>
       </div>
       <div class="hero-note">本页面只在本机提供服务；账号、SQLite 库存和结果保存在临时目录，关闭服务后清理。随机种子和搜索规模可见、可复现。</div>
     </header>
@@ -373,82 +384,6 @@
             <div class="button-row"><button id="account-farming-button" class="button" type="button" disabled>比较账号刷本优先级</button></div>
             <div id="account-farming-status" class="status" role="status"></div>
             <div id="account-farming-results" class="domain-results hidden"></div>
-            <p class="section-label">结构化账号导入边界</p>
-            <label class="field">本地账号快照 JSON
-              <textarea id="account-import-json" rows="5" maxlength="65536" placeholder='{"source":{"kind":"manual"},"characters":[],"inventory":{},"equipment":{},"metadata":{"missing_fields":[]}}'></textarea>
-            </label>
-            <div class="button-row"><button id="account-import-button" class="button" type="button">校验并保存本地快照</button></div>
-            <div class="button-row"><button id="account-export-button" class="button" type="button" disabled>导出当前快照 JSON</button></div>
-            <div id="account-import-status" class="status" role="status"></div>
-            <p class="section-label">养成资源需求原型</p>
-            <div class="advanced">
-              <label class="field">目标角色等级
-                <input id="resource-target-level" type="number" min="1" max="90" value="90">
-              </label>
-              <label class="field">目标天赋等级
-                <input id="resource-target-talent" type="number" min="1" max="10" value="10">
-              </label>
-              <label class="field">目标武器等级
-                <input id="resource-target-weapon-level" type="number" min="1" max="90" value="90">
-              </label>
-            </div>
-            <p class="expectation-note">本原型只汇总离线图鉴中可确认的突破、天赋、武器费用和摩拉；真实库存、命座费用、角色经验、活动收益和树脂值必须另行维护或标记 unknown。</p>
-            <div class="button-row"><button id="resource-plan-button" class="button" type="button" disabled>保存并计算养成资源需求</button></div>
-            <div id="resource-plan-status" class="status" role="status"></div>
-            <div id="resource-plan-results" class="domain-results hidden"></div>
-            <p class="section-label">方案闭环</p>
-            <div class="button-row">
-              <button id="resource-update-button" class="button" type="button" disabled>更新所选角色状态并重算</button>
-              <button id="resource-list-button" class="button" type="button" disabled>列出保存方案</button>
-            </div>
-            <div class="advanced">
-              <label class="field">比较方案 A ID
-                <input id="resource-compare-first" type="text" maxlength="80">
-              </label>
-              <label class="field">比较方案 B ID
-                <input id="resource-compare-second" type="text" maxlength="80">
-              </label>
-            </div>
-            <div class="button-row"><button id="resource-compare-button" class="button" type="button" disabled>比较两套方案</button></div>
-            <div id="resource-loop-status" class="status" role="status"></div>
-            <div id="resource-loop-results" class="domain-results hidden"></div>
-            <p class="section-label">结构化养成决策查询</p>
-            <label class="field">常见问题
-              <select id="decision-query-type">
-                <option value="weapon_or_character">升级武器还是角色</option>
-                <option value="next_domain">先刷哪个秘境</option>
-                <option value="next_goal">先完成哪个目标</option>
-                <option value="missing_resources">缺多少资源</option>
-                <option value="plan_difference">重算后方案差异</option>
-              </select>
-            </label>
-            <div class="button-row"><button id="decision-query-button" class="button" type="button" disabled>查询养成决策</button></div>
-            <div id="decision-query-status" class="status" role="status"></div>
-            <div id="decision-query-results" class="domain-results hidden"></div>
-            <p class="section-label">公式目录覆盖审计</p>
-            <div class="button-row"><button id="coverage-audit-button" class="button" type="button">查看公式覆盖与来源版本</button></div>
-            <div id="coverage-audit-status" class="status" role="status"></div>
-            <div id="coverage-audit-results" class="domain-results hidden"></div>
-            <p class="section-label">来源与版本追踪</p>
-            <div class="button-row"><button id="provenance-button" class="button" type="button">查看离线来源清单</button></div>
-            <div id="provenance-status" class="status" role="status"></div>
-            <div id="provenance-results" class="domain-results hidden"></div>
-            <p class="section-label">持久化健康与备份</p>
-            <div class="field-grid">
-              <label class="field">备份目标目录
-                <input id="persistence-backup-dir" type="text" maxlength="260" placeholder="留空时使用 ~/.genshin-analyzer/backups">
-              </label>
-              <label class="field">恢复备份目录
-                <input id="persistence-restore-dir" type="text" maxlength="260" placeholder="完整 backup 目录路径">
-              </label>
-            </div>
-            <div class="button-row">
-              <button id="persistence-health-button" class="button" type="button">检查持久化健康</button>
-              <button id="persistence-backup-button" class="button" type="button">创建一致性备份</button>
-              <button id="persistence-restore-button" class="button" type="button">恢复备份（覆盖现有持久化）</button>
-            </div>
-            <div id="persistence-status" class="status" role="status"></div>
-            <div id="persistence-results" class="domain-results hidden"></div>
           </div>
         </section>
 
@@ -531,6 +466,110 @@
         </section>
       </div>
     </div>
+    <section id="resource-panel" class="panel">
+      <div class="panel-head">
+        <div class="panel-title"><div><h2>账号快照与养成方案</h2></div></div>
+      </div>
+      <div class="panel-body resource-workspace">
+        <div>
+          <label class="field">本地账号快照 JSON
+            <textarea id="account-import-json" rows="5" maxlength="65536"></textarea>
+          </label>
+          <div class="button-row">
+            <button id="account-template-button" class="button secondary" type="button">填入示例 JSON</button>
+            <button id="account-import-button" class="button" type="button">校验并保存本地快照</button>
+          </div>
+          <div id="account-import-status" class="status" role="status"></div>
+          <label class="field">养成方案的账号
+            <select id="resource-source">
+              <option value="">选择已保存的快照或生成模拟账号</option>
+              <option value="simulation" disabled>当前模拟账号</option>
+            </select>
+          </label>
+          <div class="button-row">
+            <button id="account-refresh-button" class="button secondary" type="button">刷新快照列表</button>
+            <button id="account-export-button" class="button secondary" type="button" disabled>导出所选快照 JSON</button>
+          </div>
+          <div id="resource-source-status" class="status" role="status"></div>
+          <fieldset id="resource-snapshot-roster" class="hidden">
+            <legend>要养成的角色</legend>
+            <div id="resource-snapshot-characters" class="roster"></div>
+          </fieldset>
+          <p class="section-label">养成目标</p>
+          <div class="advanced">
+            <label class="field">目标角色等级
+              <input id="resource-target-level" type="number" min="1" max="90" value="90">
+            </label>
+            <label class="field">目标天赋等级
+              <input id="resource-target-talent" type="number" min="1" max="10" value="10">
+            </label>
+            <label class="field">目标武器等级
+              <input id="resource-target-weapon-level" type="number" min="1" max="90" value="90">
+            </label>
+          </div>
+          <p class="expectation-note">根据离线图鉴汇总突破、天赋和武器突破费用。本地快照中未登记的材料数量标为未知。</p>
+          <div class="button-row"><button id="resource-plan-button" class="button" type="button" disabled>保存并计算养成资源需求</button></div>
+          <div id="resource-plan-status" class="status" role="status"></div>
+        </div>
+        <div>
+          <div id="resource-plan-results" class="domain-results hidden"></div>
+          <p class="section-label">方案闭环</p>
+          <div class="button-row">
+            <button id="resource-update-button" class="button" type="button" disabled>更新所选角色状态并重算</button>
+            <button id="resource-list-button" class="button" type="button">列出保存方案</button>
+          </div>
+          <div class="advanced">
+            <label class="field">比较方案 A ID
+              <input id="resource-compare-first" type="text" maxlength="80">
+            </label>
+            <label class="field">比较方案 B ID
+              <input id="resource-compare-second" type="text" maxlength="80">
+            </label>
+          </div>
+          <div class="button-row"><button id="resource-compare-button" class="button" type="button" disabled>比较两套方案</button></div>
+          <div id="resource-loop-status" class="status" role="status"></div>
+          <div id="resource-loop-results" class="domain-results hidden"></div>
+          <p class="section-label">结构化养成决策查询</p>
+          <label class="field">常见问题
+            <select id="decision-query-type">
+              <option value="weapon_or_character">升级武器还是角色</option>
+              <option value="next_domain">先刷哪个秘境</option>
+              <option value="next_goal">先完成哪个目标</option>
+              <option value="missing_resources">缺多少资源</option>
+              <option value="plan_difference">重算后方案差异</option>
+            </select>
+          </label>
+          <div class="button-row"><button id="decision-query-button" class="button" type="button" disabled>查询养成决策</button></div>
+          <div id="decision-query-status" class="status" role="status"></div>
+          <div id="decision-query-results" class="domain-results hidden"></div>
+          <p class="section-label">公式目录覆盖审计</p>
+          <div class="button-row"><button id="coverage-audit-button" class="button" type="button">查看公式覆盖与来源版本</button></div>
+          <div id="coverage-audit-status" class="status" role="status"></div>
+          <div id="coverage-audit-results" class="domain-results hidden"></div>
+          <p class="section-label">来源与版本追踪</p>
+          <div class="button-row"><button id="provenance-button" class="button" type="button">查看离线来源清单</button></div>
+          <div id="provenance-status" class="status" role="status"></div>
+          <div id="provenance-results" class="domain-results hidden"></div>
+          <p class="section-label">持久化健康与备份</p>
+          <div class="field-grid">
+            <label class="field">备份目标目录
+              <input id="persistence-backup-dir" type="text" maxlength="260" placeholder="留空时使用 ~/.genshin-analyzer/backups">
+            </label>
+            <label class="field">恢复备份目录
+              <input id="persistence-restore-dir" type="text" maxlength="260" placeholder="完整 backup 目录路径">
+            </label>
+          </div>
+          <div class="button-row">
+            <button id="persistence-health-button" class="button" type="button">检查持久化健康</button>
+            <button id="persistence-backup-button" class="button" type="button">创建一致性备份</button>
+            <button id="persistence-restore-button" class="button" type="button">恢复备份（覆盖现有持久化）</button>
+          </div>
+          <div id="persistence-status" class="status" role="status"></div>
+          <div id="persistence-results" class="domain-results hidden"></div>
+        </div>
+      </div>
+    </section>
+
   </main>
   <dialog id="detail-dialog" class="detail-dialog" aria-labelledby="detail-dialog-title">
     <div class="detail-dialog-head">
@@ -556,6 +595,9 @@
       accountFarmingPending: false,
       accountFarmingRequest: 0,
       resourcePlan: null,
+      resourcePlanningPending: false,
+      savedSnapshot: null,
+      snapshotRequest: 0,
       fixedSets: {},
       formulaObjectives: {},
       detailKind: "characters",
@@ -734,6 +776,9 @@
 
     function renderAccount(data) {
       state.account = data;
+      const resourceSource = byId("resource-source");
+      resourceSource.options[1].disabled = false;
+      if (!resourceSource.value) resourceSource.value = "simulation";
       state.optimization = null;
       state.optimizationPending = false;
       state.domainPlan = null;
@@ -827,6 +872,89 @@
     function selectedCharacters() {
       return [...byId("roster").querySelectorAll('.roster-main input[type="checkbox"]:checked')]
         .map((input) => input.value);
+    }
+
+    function selectedSnapshot() {
+      const id = byId("resource-source").value;
+      return state.savedSnapshot?.id === id ? state.savedSnapshot : null;
+    }
+
+    function snapshotCharacters() {
+      const selected = new Set([...byId("resource-snapshot-characters").querySelectorAll("input:checked")]
+        .map((input) => input.value));
+      return (selectedSnapshot()?.characters || []).filter((character) => selected.has(character.identity));
+    }
+
+    function updateResourceControls() {
+      const snapshot = selectedSnapshot();
+      const simulated = byId("resource-source").value === "simulation" && state.account;
+      const count = snapshot ? snapshotCharacters().length : simulated ? selectedCharacters().length : 0;
+      byId("resource-plan-button").disabled = state.resourcePlanningPending || count === 0;
+      byId("account-export-button").disabled = !snapshot && !state.resourcePlan?.snapshot_id;
+    }
+
+    async function loadSelectedSnapshot() {
+      const id = byId("resource-source").value;
+      const request = ++state.snapshotRequest;
+      state.savedSnapshot = null;
+      const roster = byId("resource-snapshot-characters");
+      roster.replaceChildren();
+      byId("resource-snapshot-roster").classList.add("hidden");
+      updateResourceControls();
+      setStatus("resource-source-status", "");
+      if (!id || id === "simulation") return;
+      setStatus("resource-source-status", "正在读取快照…");
+      try {
+        const result = await post("/api/account-export", {snapshot_id: id});
+        if (request !== state.snapshotRequest) return;
+        const characters = result.snapshot.characters;
+        state.savedSnapshot = {id, characters, name: result.metadata.name};
+        characters.forEach((character, index) => {
+          const label = document.createElement("label");
+          label.className = "roster-main snapshot-character";
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.value = character.identity;
+          input.checked = index === 0;
+          const description = document.createElement("span");
+          description.textContent = `${character.identity} · Lv${character.level}`;
+          label.append(input, description);
+          roster.append(label);
+        });
+        byId("resource-snapshot-roster").classList.toggle("hidden", !characters.length);
+        setStatus("resource-source-status", characters.length
+          ? `快照共 ${characters.length} 位角色。`
+          : "此快照没有登记角色，可以补齐 JSON 后重新导入。");
+      } catch (error) {
+        if (request === state.snapshotRequest) setStatus("resource-source-status", error.message, true);
+      } finally {
+        if (request === state.snapshotRequest) updateResourceControls();
+      }
+    }
+
+    async function refreshSnapshots(preferredId = null) {
+      const source = byId("resource-source");
+      const button = byId("account-refresh-button");
+      button.disabled = true;
+      try {
+        const result = await get("/api/account-snapshots");
+        const previous = source.value;
+        [...source.options].slice(2).forEach((option) => option.remove());
+        result.snapshots.forEach((snapshot) => {
+          const option = document.createElement("option");
+          option.value = snapshot.id;
+          option.textContent = `${snapshot.name} · ${snapshot.updated_at} · ${snapshot.id.slice(0, 8)}`;
+          source.append(option);
+        });
+        const wanted = preferredId || previous;
+        source.value = [...source.options].some((option) => option.value === wanted && !option.disabled)
+          ? wanted : state.account ? "simulation" : "";
+        if (source.value !== previous || preferredId) await loadSelectedSnapshot();
+      } catch (error) {
+        setStatus("resource-source-status", error.message, true);
+      } finally {
+        button.disabled = false;
+      }
     }
 
     function selectedFixedSets() {
@@ -936,7 +1064,7 @@
       }
       updatePlanButton();
       updateExpectationButton();
-      byId("resource-plan-button").disabled = !state.account || checked.length === 0;
+      updateResourceControls();
     }
 
     function renderRoster(roster) {
@@ -2157,35 +2285,103 @@
     ["expectation-domain", "expectation-start", "expectation-budgets", "expectation-samples"]
       .forEach((id) => byId(id).addEventListener("input", invalidateExpectations));
 
+    function renderResourcePlan(result) {
+      const plan = result.plan;
+      const data = plan.data || {};
+      const resources = data.resources || {};
+      const content = byId("resource-plan-results");
+      content.replaceChildren();
+      const title = document.createElement("h3");
+      title.textContent = plan.name;
+      content.append(title);
+      if (data.method) {
+        const evidence = document.createElement("p");
+        evidence.className = "expectation-note";
+        evidence.textContent = `配装搜索：${data.method.loadout_search === "completed" ? "已有计算结果" : "未计算"}。账号刷本：${data.method.monte_carlo === "completed" ? "已有计算结果" : "未计算"}。`;
+        content.append(evidence);
+      }
+      (resources.lines || []).forEach((line) => {
+        const card = document.createElement("div");
+        card.className = "resource-line";
+        const heading = document.createElement("strong");
+        const remaining = line.remaining == null ? "未登记" : number(line.remaining, 0);
+        heading.textContent = `${line.name}：需求 ${number(line.count, 0)}，剩余需求 ${remaining}`;
+        card.append(heading);
+        content.append(card);
+      });
+      if (!(resources.lines || []).length) {
+        const detail = document.createElement("p");
+        detail.textContent = "所选目标没有可汇总的新增材料需求。";
+        content.append(detail);
+      }
+      (resources.unknown || []).forEach((item) => {
+        const card = document.createElement("div");
+        card.className = "domain-card";
+        card.textContent = `${item.character || "账号"} · ${item.field}：${item.reason}`;
+        content.append(card);
+      });
+      (resources.actions || []).forEach((action) => {
+        const card = document.createElement("div");
+        card.className = "domain-card";
+        card.textContent = `圣遗物行动：目标套装 ${action.target_four_piece_set}，树脂 ${action.resin}`;
+        content.append(card);
+      });
+      (data.warnings || []).filter((warning) => warning.field === "engine" || warning.field === "activity")
+        .slice(0, 8).forEach((warning) => {
+          const card = document.createElement("div");
+          card.className = "domain-card";
+          card.textContent = `${warning.field}：${warning.reason}`;
+          content.append(card);
+        });
+      content.classList.remove("hidden");
+    }
+
+    function activateResourcePlan(result, characterIds = []) {
+      renderResourcePlan(result);
+      state.resourcePlan = {
+        snapshot_id: result.snapshot_id,
+        goal_id: result.goal_id,
+        plan_id: result.plan_id,
+        characterIds
+      };
+      byId("resource-update-button").disabled = !characterIds.length;
+      byId("decision-query-button").disabled = false;
+      updateResourceControls();
+    }
+
+    const resourceTargetFields = ["resource-target-level", "resource-target-talent", "resource-target-weapon-level"];
+    resourceTargetFields.forEach((id) => { byId(id).required = true; });
+
     byId("resource-plan-button").addEventListener("click", async () => {
-      if (!state.account) return;
+      const snapshot = selectedSnapshot();
+      if (!snapshot && (!state.account || byId("resource-source").value !== "simulation")) return;
+      if (!resourceTargetFields.every((id) => byId(id).reportValidity())) return;
       const targetLevel = Number(byId("resource-target-level").value);
       const targetTalent = Number(byId("resource-target-talent").value);
       const targetWeaponLevel = Number(byId("resource-target-weapon-level").value);
-      const selected = selectedCharacters();
-      const fixedSets = selectedFixedSets();
-      const formulaObjectives = selectedFormulaObjectives();
-      const roster = state.account.account.optimizable_roster || [];
-      const characters = selected.map((character) => {
-        const row = roster.find((item) => item.character === character) || {};
+      const selected = snapshot ? snapshotCharacters() : selectedCharacters().map((character) =>
+        state.account.account.optimizable_roster.find((row) => row.character === character));
+      const fixedSets = snapshot ? {} : selectedFixedSets();
+      const formulaObjectives = snapshot ? {} : selectedFormulaObjectives();
+      const characters = selected.map((row) => {
+        const characterId = snapshot ? row.identity : row.character;
+        const weapon = snapshot ? row.weapon_id : row.weapon;
         return {
-          character_id: character,
-          target_level: targetLevel,
-          target_constellation: 0,
+          character_id: characterId,
+          target_level: Math.max(targetLevel, snapshot ? row.level : 1),
+          target_constellation: snapshot ? row.constellation : 0,
           target_talents: {
-            auto: targetTalent,
-            skill: targetTalent,
-            burst: targetTalent
+            auto: Math.max(targetTalent, snapshot ? row.talents.auto : 1),
+            skill: Math.max(targetTalent, snapshot ? row.talents.skill : 1),
+            burst: Math.max(targetTalent, snapshot ? row.talents.burst : 1)
           },
           build: {
-            weapon_id: row.weapon || null,
-            weapon_target_level: targetWeaponLevel,
-            weapon_target_refinement: 1,
-            four_piece_set: fixedSets[character] || row.model_target_four_piece_set || null,
-            main_stats: {},
-            substat_weights: {},
-            formula_objectives: formulaObjectives[character]
-              ? [formulaObjectives[character]]
+            weapon_id: weapon || null,
+            weapon_target_level: weapon ? Math.max(targetWeaponLevel, snapshot ? row.weapon_level || 1 : 1) : null,
+            weapon_target_refinement: weapon ? snapshot ? row.weapon_refinement : 1 : null,
+            four_piece_set: fixedSets[characterId] || row.model_target_four_piece_set || null,
+            formula_objectives: formulaObjectives[characterId]
+              ? [formulaObjectives[characterId]]
               : []
           },
           short_term_priority: 1,
@@ -2193,15 +2389,10 @@
         };
       });
       const goal = {
-        name: "验收养成资源方案",
+        name: snapshot ? `${snapshot.name} · 养成方案` : "模拟账号养成方案",
         horizon: "mixed",
-        characters,
-        global_weights: {},
-        resource_caps: {},
-        activity_rules: [],
-        status: "draft"
+        characters
       };
-      const button = byId("resource-plan-button");
       const latestDomainPlan = state.domainPlan;
       const domainRanking = latestDomainPlan && {
         recommended_domain_id: latestDomainPlan.recommended_domain_id,
@@ -2209,90 +2400,43 @@
           domain_id, domain_name, score_pct_per_100_resin
         }))
       };
-      button.disabled = true;
+      const source = snapshot ? {snapshot_id: snapshot.id} : {
+        session_id: state.account.session_id,
+        inventory: [],
+        engine_results: {
+          loadout: state.optimization?.result || null,
+          formula: state.optimization?.formula_objectives
+            ? {objectives: state.optimization.formula_objectives} : null,
+          expectation: state.expectation || null,
+          domain_plan: domainRanking,
+          monte_carlo: state.accountFarming || null
+        }
+      };
+      state.resourcePlanningPending = true;
+      updateResourceControls();
       setStatus("resource-plan-status", "正在汇总离线图鉴资源、保存方案并标记缺失字段…");
       try {
-        const result = await post("/api/resource-plan", {
-          session_id: state.account.session_id,
-          name: "验收养成资源方案",
-          goal,
-          inventory: [],
-          engine_results: {
-            loadout: state.optimization?.result || null,
-            formula: state.optimization?.formula_objectives
-              ? {objectives: state.optimization.formula_objectives}
-              : null,
-            expectation: state.expectation || null,
-            domain_plan: domainRanking,
-            monte_carlo: state.accountFarming || null
-          }
-        });
-        const plan = result.plan || {};
-        const data = plan.data || {};
-        const resources = data.resources || {};
-        const content = byId("resource-plan-results");
-        content.replaceChildren();
-        (resources.lines || []).forEach((line) => {
-          const card = document.createElement("div");
-          card.className = "domain-card";
-          const heading = document.createElement("strong");
-          heading.textContent = `${line.name}：需求 ${number(line.count, 0)}，剩余需求 ${number(line.remaining, 0)}`;
-          card.append(heading);
-          content.append(card);
-        });
-        (resources.unknown || []).forEach((item) => {
-          const card = document.createElement("div");
-          card.className = "domain-card";
-          card.textContent = `unknown · ${item.character || "账号"} · ${item.field}：${item.reason}`;
-          content.append(card);
-        });
-        (resources.actions || []).forEach((action) => {
-          const card = document.createElement("div");
-          card.className = "domain-card";
-          card.textContent = `圣遗物行动：目标套装 ${action.target_four_piece_set}，树脂 ${action.resin}`;
-          content.append(card);
-        });
-        const confidenceCard = document.createElement("div");
-        confidenceCard.className = "domain-card";
-        confidenceCard.textContent = `可信度：${data.confidence?.status || "unknown"}；配装搜索：${data.method?.loadout_search || "unknown"}；Monte Carlo：${data.method?.monte_carlo || "unknown"}`;
-        content.append(confidenceCard);
-        (data.warnings || []).slice(0, 8).forEach((warning) => {
-          const card = document.createElement("div");
-          card.className = "domain-card";
-          card.textContent = `warning · ${warning.field || "来源"}：${warning.reason || warning}`;
-          content.append(card);
-        });
-        content.classList.remove("hidden");
-        state.resourcePlan = {
-          snapshot_id: result.snapshot_id,
-          goal_id: result.goal_id,
-          plan_id: result.plan_id
-        };
-        byId("account-export-button").disabled = false;
-        byId("resource-update-button").disabled = false;
-        byId("resource-list-button").disabled = false;
+        const result = await post("/api/resource-plan", {...source, name: goal.name, goal});
+        activateResourcePlan(result, snapshot ? [] : characters.map((row) => row.character_id));
         byId("resource-compare-first").value = result.plan_id;
         byId("resource-compare-second").value = "";
-        byId("decision-query-button").disabled = false;
-        setStatus(
-          "resource-plan-status",
-          `方案已保存（${result.plan_id}）；缺失字段不会按零或成功计入。`
-        );
+        setStatus("resource-plan-status", `方案已保存（${result.plan_id}）。`);
       } catch (error) {
         setStatus("resource-plan-status", error.message, true);
       } finally {
-        button.disabled = false;
+        state.resourcePlanningPending = false;
+        updateResourceControls();
       }
     });
 
     byId("resource-update-button").addEventListener("click", async () => {
       const previousPlan = state.resourcePlan;
-      if (!previousPlan) return;
+      if (!previousPlan?.characterIds.length || !resourceTargetFields.every((id) => byId(id).reportValidity())) return;
       const button = byId("resource-update-button");
       const targetLevel = Number(byId("resource-target-level").value);
       const targetTalent = Number(byId("resource-target-talent").value);
       const targetWeaponLevel = Number(byId("resource-target-weapon-level").value);
-      const characterUpdates = Object.fromEntries(selectedCharacters().map((character) => [
+      const characterUpdates = Object.fromEntries(previousPlan.characterIds.map((character) => [
         character,
         {
           level: targetLevel,
@@ -2321,11 +2465,11 @@
           inventory: []
         });
         if (state.resourcePlan !== previousPlan) return;
-        state.resourcePlan = {
+        activateResourcePlan({
+          ...recalculated,
           snapshot_id: updated.snapshot_id,
-          goal_id: previousPlan.goal_id,
-          plan_id: recalculated.plan_id
-        };
+          goal_id: previousPlan.goal_id
+        }, previousPlan.characterIds);
         byId("resource-compare-first").value = previousPlan.plan_id;
         byId("resource-compare-second").value = recalculated.plan_id;
         byId("resource-loop-results").replaceChildren();
@@ -2338,7 +2482,7 @@
       } catch (error) {
         setStatus("resource-loop-status", error.message, true);
       } finally {
-        button.disabled = false;
+        button.disabled = !state.resourcePlan?.characterIds.length;
       }
     });
 
@@ -2351,7 +2495,28 @@
         (result.plans || []).forEach((plan) => {
           const card = document.createElement("div");
           card.className = "domain-card";
-          card.textContent = `${plan.name} · ${plan.id} · ${plan.created_at}`;
+          const open = document.createElement("button");
+          open.type = "button";
+          open.className = "button secondary";
+          open.textContent = `打开 ${plan.name}`;
+          const detail = document.createElement("p");
+          detail.textContent = `${plan.created_at} · ${plan.id}`;
+          open.addEventListener("click", async () => {
+            open.disabled = true;
+            try {
+              const result = await get(`/api/resource-plan?${new URLSearchParams({plan_id: plan.id})}`);
+              activateResourcePlan(result);
+              const first = byId("resource-compare-first");
+              if (!first.value) first.value = result.plan_id;
+              else if (first.value !== result.plan_id) byId("resource-compare-second").value = result.plan_id;
+              setStatus("resource-plan-status", `已打开方案 ${result.plan_id}。`);
+            } catch (error) {
+              setStatus("resource-loop-status", error.message, true);
+            } finally {
+              open.disabled = false;
+            }
+          });
+          card.append(open, detail);
           content.append(card);
         });
         content.classList.toggle("hidden", !(result.plans || []).length);
@@ -2446,6 +2611,16 @@
           + `健康状态 ${result.health?.status || "unknown"}。`;
         byId("persistence-results").replaceChildren(card);
         byId("persistence-results").classList.remove("hidden");
+        state.resourcePlan = null;
+        byId("resource-update-button").disabled = true;
+        byId("decision-query-button").disabled = true;
+        byId("resource-compare-first").value = "";
+        byId("resource-compare-second").value = "";
+        byId("resource-plan-results").classList.add("hidden");
+        byId("resource-loop-results").classList.add("hidden");
+        byId("decision-query-results").classList.add("hidden");
+        await refreshSnapshots(selectedSnapshot()?.id);
+        updateResourceControls();
         setStatus("persistence-status", "恢复完成；请重新加载或重新生成当前工作流。");
       } catch (error) {
         setStatus("persistence-status", error.message, true);
@@ -2565,40 +2740,65 @@
       }
     });
 
+    byId("resource-source").addEventListener("change", loadSelectedSnapshot);
+    byId("resource-snapshot-characters").addEventListener("change", updateResourceControls);
+    byId("account-refresh-button").addEventListener("click", () => refreshSnapshots());
+
+    byId("account-template-button").addEventListener("click", () => {
+      byId("account-import-json").value = JSON.stringify({
+        name: "我的账号",
+        source: {kind: "manual"},
+        characters: [{
+          identity: "Neuvillette", level: 80, ascension: 5, constellation: 0,
+          talents: {auto: 8, skill: 8, burst: 8},
+          weapon_id: "Tome of the Eternal Flow", weapon_level: 80, weapon_ascension: 5, weapon_refinement: 1
+        }],
+        inventory: {complete: false, items: [{id: 202, count: 250000}]}
+      }, null, 2);
+      byId("account-import-json").focus();
+      setStatus("account-import-status", "请把示例角色和材料数量改成你的记录。");
+    });
+
     byId("account-import-button").addEventListener("click", async () => {
       let payload;
+      const button = byId("account-import-button");
       try {
         payload = JSON.parse(byId("account-import-json").value);
       } catch (error) {
         setStatus("account-import-status", "账号快照不是有效 JSON。", true);
         return;
       }
-      setStatus("account-import-status", "正在校验本地结构化快照，不调用外部账号 API…");
+      setStatus("account-import-status", "正在校验本地快照…");
+      button.disabled = true;
       try {
-        if (payload.snapshots) {
+        if (payload?.snapshots) {
           const result = await post("/api/account-import-batch", payload);
           setStatus(
             "account-import-status",
-            `批量校验完成：接受 ${result.counts.accepted}，拒绝 ${result.counts.rejected}；官方同步未实现。`
+            `批量校验完成：接受 ${result.counts.accepted}，拒绝 ${result.counts.rejected}。请逐个提交要保存的快照。`
           );
         } else {
           const result = await post("/api/account-import", payload);
           setStatus(
             "account-import-status",
-            `已保存本地快照 ${result.snapshot_id}；官方同步未实现，缺失字段仍标记为 unknown。`
+            `已保存本地快照 ${result.snapshot_id}。`
           );
+          await refreshSnapshots(result.snapshot_id);
         }
       } catch (error) {
         setStatus("account-import-status", error.message, true);
+      } finally {
+        button.disabled = false;
       }
     });
 
     byId("account-export-button").addEventListener("click", async () => {
-      if (!state.resourcePlan) return;
+      const id = selectedSnapshot()?.id || state.resourcePlan?.snapshot_id;
+      if (!id) return;
       setStatus("account-import-status", "正在导出当前结构化账号快照…");
       try {
         const result = await post("/api/account-export", {
-          snapshot_id: state.resourcePlan.snapshot_id,
+          snapshot_id: id,
         });
         byId("account-import-json").value = JSON.stringify(result, null, 2);
         setStatus("account-import-status", "当前快照 JSON 已导出到文本框，可复制保存或重新导入。");
@@ -2703,6 +2903,7 @@
         updatePlanButton();
       }
     });
+    refreshSnapshots();
   </script>
 </body>
 </html>

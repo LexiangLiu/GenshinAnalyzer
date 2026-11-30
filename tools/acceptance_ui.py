@@ -1371,6 +1371,20 @@ class AcceptanceService:
         with self._lock:
             return {"plans": self._planning.list_plans()}
 
+    def list_account_snapshots(self) -> dict[str, Any]:
+        with self._lock:
+            return {"snapshots": self._planning.accounts.list()}
+
+    def get_resource_plan(self, plan_id: str) -> dict[str, Any]:
+        with self._lock:
+            plan = self._planning.plans.get(plan_id)
+            return {
+                "plan": plan,
+                "plan_id": plan["id"],
+                "snapshot_id": plan["account_snapshot_id"],
+                "goal_id": plan["goal_id"],
+            }
+
     def compare_resource_plans(self, payload: object) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("请求内容必须是 JSON 对象")
@@ -1497,11 +1511,29 @@ class AcceptanceService:
         if not isinstance(payload, dict):
             raise ValueError("请求内容必须是 JSON 对象")
         with self._lock:
-            session = self._require_session(payload.get("session_id"))
             goal_payload = payload.get("goal")
             if not isinstance(goal_payload, dict):
                 raise ValueError("resource plan 需要 goal 对象")
-            goal = AccountGoal.from_dict(goal_payload)
+            try:
+                goal = AccountGoal.from_dict(goal_payload)
+            except (KeyError, TypeError) as exc:
+                raise ValueError(f"养成目标字段缺失或格式无效：{exc}") from exc
+            name = str(payload.get("name") or "养成资源方案")
+            if payload.get("snapshot_id") is not None:
+                snapshot_id = payload["snapshot_id"]
+                if not isinstance(snapshot_id, str) or not snapshot_id or payload.get("session_id") is not None:
+                    raise ValueError("请为养成方案仅选择一个有效的账号快照或模拟会话")
+                snapshot = self._planning.accounts.get(snapshot_id)["snapshot"]
+                identities = {character["identity"] for character in snapshot["characters"]}
+                selected = [character.character_id for character in goal.characters]
+                if (
+                    not selected or any(not isinstance(identity, str) for identity in selected)
+                    or len(set(selected)) != len(selected) or not set(selected) <= identities
+                ):
+                    raise ValueError("请选择账号快照中存在的一个或多个不同角色")
+                return self._save_resource_plan(snapshot_id, goal, name)
+
+            session = self._require_session(payload.get("session_id"))
             engine_results = self._automatic_engine_results(
                 str(payload["session_id"]),
                 goal,
@@ -1551,21 +1583,23 @@ class AcceptanceService:
                 },
             )
             snapshot_id = self._planning.accounts.save(snapshot, "验收模拟账号")
-            goal_id = self._planning.goals.save(goal)
-            outcome = self._planning.calculate_and_save(
-                account_snapshot_id=snapshot_id,
-                goal_id=goal_id,
-                name=str(payload.get("name") or "养成资源方案"),
-                inventory={
-                    "items": payload.get("inventory", []),
-                },
+            return self._save_resource_plan(
+                snapshot_id, goal, name,
+                inventory={"items": payload.get("inventory", [])},
                 engine_results=engine_results,
             )
-            return {
-                **outcome,
-                "snapshot_id": snapshot_id,
-                "goal_id": goal_id,
-            }
+
+    def _save_resource_plan(
+        self, snapshot_id: str, goal: AccountGoal, name: str, *,
+        inventory: Mapping[str, object] | None = None,
+        engine_results: Mapping[str, object] | None = None,
+    ) -> dict[str, Any]:
+        goal_id = self._planning.goals.save(goal)
+        outcome = self._planning.calculate_and_save(
+            account_snapshot_id=snapshot_id, goal_id=goal_id, name=name,
+            inventory=inventory, engine_results=engine_results,
+        )
+        return {**outcome, "snapshot_id": snapshot_id, "goal_id": goal_id}
 
     def details(
         self,
@@ -2209,6 +2243,20 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
             return
         if route == "/api/resource-plans":
             self._send_json(200, self.server.service.list_resource_plans())
+            return
+        if route == "/api/account-snapshots":
+            self._send_json(200, self.server.service.list_account_snapshots())
+            return
+        if route == "/api/resource-plan":
+            try:
+                ids = parse_qs(parsed.query, max_num_fields=1).get("plan_id", [])
+                if len(ids) != 1:
+                    raise ValueError("请提供一个有效的 plan_id")
+                plan = self.server.service.get_resource_plan(ids[0])
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+            else:
+                self._send_json(200, plan)
             return
         if route == "/api/coverage":
             from damage.character_models import catalog_coverage_audit

@@ -15,6 +15,7 @@ class CharacterState:
     weapon_level: int | None = None
     weapon_refinement: int | None = None
     equipped_artifact_ids: tuple[str, ...] = ()
+    weapon_ascension: int | None = None
 
     def __post_init__(self) -> None:
         if not self.identity:
@@ -25,6 +26,10 @@ class CharacterState:
             raise ValueError("角色突破阶段必须介于 0 和 7")
         if type(self.constellation) is not int or not 0 <= self.constellation <= 6:
             raise ValueError("命座等级必须介于 0 和 6")
+        if self.weapon_ascension is not None and (
+            type(self.weapon_ascension) is not int or not 0 <= self.weapon_ascension <= 6
+        ):
+            raise ValueError("武器突破阶段必须介于 0 和 6")
         if not isinstance(self.talents, Mapping):
             raise ValueError("天赋必须是映射")
         for key in ("auto", "skill", "burst"):
@@ -34,6 +39,8 @@ class CharacterState:
 
     def to_dict(self) -> dict:
         value = asdict(self)
+        if self.weapon_ascension is None:
+            value.pop("weapon_ascension")
         value["talents"] = dict(self.talents)
         value["equipped_artifact_ids"] = list(self.equipped_artifact_ids)
         return value
@@ -50,6 +57,7 @@ class CharacterState:
             weapon_level=value.get("weapon_level"),
             weapon_refinement=value.get("weapon_refinement"),
             equipped_artifact_ids=tuple(value.get("equipped_artifact_ids", ())),
+            weapon_ascension=value.get("weapon_ascension"),
         )
 
 

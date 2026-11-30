@@ -65,7 +65,7 @@ class PlanningService:
             "goal_id": goal_id,
             "snapshot": snapshot,
             "goal": goal,
-            "inventory": inventory or {},
+            "inventory": inventory,
             "engine_results": engine_results or {},
         }
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -188,18 +188,22 @@ class PlanningService:
             talents = dict(character.talents)
             if isinstance(update.get("talents"), Mapping):
                 talents.update(update["talents"])
+            weapon_id = update.get("weapon_id", character.weapon_id)
+            weapon_level = character.weapon_level
+            if update.get("weapon_level") is not None:
+                weapon_level = int(update["weapon_level"])
+            weapon_ascension = character.weapon_ascension
+            if weapon_id != character.weapon_id or weapon_level != character.weapon_level:
+                weapon_ascension = None
             characters.append(CharacterState(
                 identity=character.identity,
                 level=int(update.get("level", character.level)),
                 ascension=int(update.get("ascension", character.ascension)),
                 constellation=int(update.get("constellation", character.constellation)),
                 talents=talents,
-                weapon_id=update.get("weapon_id", character.weapon_id),
-                weapon_level=(
-                    int(update["weapon_level"])
-                    if update.get("weapon_level") is not None
-                    else character.weapon_level
-                ),
+                weapon_id=weapon_id,
+                weapon_level=weapon_level,
+                weapon_ascension=update.get("weapon_ascension", weapon_ascension),
                 weapon_refinement=(
                     int(update["weapon_refinement"])
                     if update.get("weapon_refinement") is not None

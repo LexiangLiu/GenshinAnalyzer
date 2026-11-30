@@ -69,21 +69,18 @@ def _inventory_items(inventory: Mapping[str, object] | None) -> dict[str, int]:
     return result
 
 
-def _merge_costs(entries: Sequence[Mapping[str, object]], inventory: Mapping[str, object] | None) -> list[ResourceLine]:
-    totals = defaultdict(int)
-    names = {}
-    for entry in entries:
-        resource_id = str(entry["resource_id"])
-        totals[resource_id] += int(entry["count"])
-        names[resource_id] = str(entry["name"])
+def _resource_lines(
+    totals: Mapping[str, int], names: Mapping[str, str], inventory: Mapping[str, object] | None,
+) -> list[ResourceLine]:
     available = _inventory_items(inventory)
+    complete = not isinstance(inventory, Mapping) or inventory.get("complete", True) is True
     lines = []
     for resource_id, count in sorted(totals.items()):
-        remaining = max(0, count - available.get(resource_id, 0))
-        if resource_id == "202":
-            name = "摩拉"
-        else:
-            name = names[resource_id]
+        name = "摩拉" if resource_id == "202" else names[resource_id]
+        registered = available.get(resource_id, available.get(name))
+        remaining = None
+        if registered is not None or complete:
+            remaining = max(0, count - (registered or 0))
         lines.append(ResourceLine(
             resource_id=202 if resource_id == "202" else resource_id,
             name=name,
@@ -92,6 +89,16 @@ def _merge_costs(entries: Sequence[Mapping[str, object]], inventory: Mapping[str
             remaining=remaining,
         ))
     return lines
+
+
+def _merge_costs(entries: Sequence[Mapping[str, object]], inventory: Mapping[str, object] | None) -> list[ResourceLine]:
+    totals = defaultdict(int)
+    names = {}
+    for entry in entries:
+        resource_id = str(entry["resource_id"])
+        totals[resource_id] += int(entry["count"])
+        names[resource_id] = str(entry["name"])
+    return _resource_lines(totals, names, inventory)
 
 
 def aggregate_character_requirement(
@@ -148,6 +155,8 @@ def aggregate_character_requirement(
                     "reason": "当前或目标天赋等级缺失",
                 })
                 continue
+            if target == current:
+                continue
             if target < current or not 1 <= target <= 10:
                 unknown.append({
                     "field": f"talent_{slot}",
@@ -187,7 +196,18 @@ def aggregate_character_requirement(
             target_stage = _target_ascension(target_weapon_level)
             same_weapon = target_weapon == character_state.weapon_id
             current_level = character_state.weapon_level if same_weapon else 1
-            current_stage = _target_ascension(current_level) if same_weapon else 0
+            if same_weapon and character_state.weapon_ascension is not None:
+                current_stage = character_state.weapon_ascension
+            else:
+                current_stage = _target_ascension(current_level)
+                if same_weapon and target_weapon_level > current_level and any(
+                    current_level == threshold for threshold, _ in _LEVEL_ASCENSION
+                ):
+                    unknown.append({
+                        "field": "weapon",
+                        "character": identity,
+                        "reason": "武器停在突破等级节点，当前突破阶段未登记，已知材料可能只是下限",
+                    })
             entries.extend(_cost_entries(
                 weapon_costs,
                 "ascend",
@@ -250,19 +270,8 @@ def aggregate_account_requirement(
             key = str(line.resource_id)
             lines[key] += line.count
             names[key] = line.name
-    available = _inventory_items(inventory)
-    result_lines = []
-    for resource_id, count in sorted(lines.items()):
-        remaining = max(0, count - available.get(resource_id, 0))
-        result_lines.append(ResourceLine(
-            resource_id=202 if resource_id == "202" else resource_id,
-            name="摩拉" if resource_id == "202" else names[resource_id],
-            count=count,
-            source="data/reference_data",
-            remaining=remaining,
-        ))
     return ResourceRequirement(
-        lines=tuple(result_lines),
+        lines=tuple(_resource_lines(lines, names, inventory)),
         unknown=tuple(unknown),
         actions=tuple(actions),
     )

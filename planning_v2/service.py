@@ -13,7 +13,7 @@ from resources.aggregation import (
 
 
 def _action_status(requirement, relevant_unknown: list[dict]) -> str:
-    if relevant_unknown:
+    if relevant_unknown or any(line.remaining is None for line in requirement.lines):
         return "blocked_unknown"
     if requirement.lines:
         if any(line.remaining is not None and line.remaining > 0 for line in requirement.lines):
@@ -158,12 +158,15 @@ def calculate_growth_plan(
         goal = AccountGoal.from_dict(goal)
     if isinstance(snapshot, Mapping):
         snapshot = AccountSnapshot.from_dict(snapshot)
+    if inventory is None:
+        inventory = {**snapshot.inventory, "complete": snapshot.inventory.get("complete") is True}
 
     requirement = aggregate_account_requirement(
         goal,
         snapshot,
         inventory=inventory,
     )
+    inventory_unknown = any(line.remaining is None for line in requirement.lines)
     character_rows = []
     for character_goal in goal.characters:
         coverage = catalog_character_coverage(character_goal.character_id)
@@ -299,7 +302,7 @@ def calculate_growth_plan(
             "missing": [dict(item) for item in requirement.unknown],
             "feasibility": (
                 "blocked_unknown"
-                if requirement.unknown
+                if requirement.unknown or inventory_unknown
                 else "requires_inventory_confirmation"
             ),
         },
@@ -307,7 +310,7 @@ def calculate_growth_plan(
         "confidence": {
             "status": "partial",
             "formula_reliability": "catalog_verified_or_not_calibrated",
-            "resource_inventory": "unknown_without_user_snapshot",
+            "resource_inventory": "partially_recorded" if inventory_unknown else "sufficient_to_compare",
             "activity": (
                 "active_verified_rules_only"
                 if activity_evaluation["accepted"]

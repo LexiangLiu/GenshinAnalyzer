@@ -25,7 +25,30 @@ def import_account_snapshot(payload: object) -> AccountSnapshot:
         raise ValueError("simulation 来源只能通过 genshin-analyzer-account 导出格式导入")
     if kind == "legacy_import" and not isinstance(value.get("inventory"), Mapping):
         raise ValueError("legacy_import 需要结构化 inventory")
-    snapshot = AccountSnapshot.from_dict(value)
+    try:
+        snapshot = AccountSnapshot.from_dict(value)
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"账号快照字段缺失或格式无效：{exc}") from exc
+    identities = [character.identity for character in snapshot.characters]
+    if len(set(identities)) != len(identities):
+        raise ValueError("账号快照包含重复角色身份")
+    if "complete" in snapshot.inventory and type(snapshot.inventory["complete"]) is not bool:
+        raise ValueError("inventory.complete 必须为 true 或 false")
+    if snapshot.inventory.get("complete") is True:
+        items = snapshot.inventory.get("items")
+        if not isinstance(items, (list, Mapping)):
+            raise ValueError("标记为完整的库存必须提供 inventory.items 列表或映射")
+        if isinstance(items, list):
+            valid = all(
+                isinstance(item, Mapping) and item.get("id", item.get("name")) is not None
+                and type(item.get("count")) is int and item["count"] >= 0
+                for item in items
+            )
+        else:
+            counts = (item.get("count") if isinstance(item, Mapping) else item for item in items.values())
+            valid = all(type(count) is int and count >= 0 for count in counts)
+        if not valid:
+            raise ValueError("完整库存的每项都需要资源标识和非负整数数量")
     metadata = dict(snapshot.metadata)
     if payload.get("export_format") != "genshin-analyzer-account":
         missing = list(metadata.get("missing_fields", ()))
@@ -56,17 +79,6 @@ def import_account_snapshot_batch(payload: object) -> dict:
     for index, row in enumerate(rows):
         try:
             snapshot = import_account_snapshot(row)
-            identities = [character.identity for character in snapshot.characters]
-            duplicate_identities = sorted({
-                identity
-                for identity in identities
-                if identities.count(identity) > 1
-            })
-            if duplicate_identities:
-                raise ValueError(
-                    "账号快照包含重复角色身份："
-                    + ", ".join(duplicate_identities)
-                )
             external_id = snapshot.source.get("external_id")
             if external_id:
                 source_key = (snapshot.source.get("kind"), str(external_id))

@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
@@ -79,6 +80,33 @@ class ResourcePlanningTests(unittest.TestCase):
             result["resources"]["actions"][0]["resin"],
             "unknown",
         )
+
+    def test_saved_inventory_distinguishes_missing_counts_and_zero(self):
+        service = PlanningService(self.root)
+        snapshot_id = service.accounts.save(self.snapshot)
+        goal_id = service.goals.save(self.goal)
+        saved = service.calculate_and_save(account_snapshot_id=snapshot_id, goal_id=goal_id)
+        override = service.calculate_and_save(account_snapshot_id=snapshot_id, goal_id=goal_id, inventory={})
+        lines = {line["resource_id"]: line for line in saved["plan"]["data"]["resources"]["lines"]}
+        self.assertEqual(lines[202]["remaining"], lines[202]["count"] - 10000)
+        self.assertTrue(all(line["remaining"] is None for key, line in lines.items() if key != 202))
+        self.assertEqual(saved["plan"]["data"]["comparison"]["feasibility"], "blocked_unknown")
+        self.assertNotEqual(override["plan_id"], saved["plan_id"])
+        self.assertTrue(all(line["remaining"] == line["count"] for line in override["plan"]["data"]["resources"]["lines"]))
+
+        complete = replace(self.snapshot, inventory={"complete": True, "items": self.snapshot.inventory["items"]})
+        result = calculate_growth_plan(self.goal, complete)
+        self.assertTrue(all(line["remaining"] is not None for line in result["resources"]["lines"]))
+
+    def test_weapon_at_level_cap_uses_recorded_ascension(self):
+        unknown = calculate_growth_plan(self.goal, self.snapshot)["resources"]
+        self.assertTrue(any("突破阶段未登记" in row["reason"] for row in unknown["unknown"]))
+        pre_ascension = replace(self.character, weapon_ascension=5)
+        known = calculate_growth_plan(self.goal, replace(self.snapshot, characters=[pre_ascension]))["resources"]
+        self.assertFalse(any(row["field"] == "weapon" for row in known["unknown"]))
+        unknown_mora = next(line for line in unknown["lines"] if line["resource_id"] == 202)
+        known_mora = next(line for line in known["lines"] if line["resource_id"] == 202)
+        self.assertGreater(known_mora["count"], unknown_mora["count"])
 
     def test_missing_character_is_unknown_not_zero(self):
         goal = AccountGoal(

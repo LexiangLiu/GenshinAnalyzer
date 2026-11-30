@@ -147,13 +147,14 @@ class ValidateGenerationTests(unittest.TestCase):
         self.assertIn("旅行者元素".encode("utf-8"), page)
         self.assertIn("奇偶".encode("utf-8"), page)
         self.assertNotIn(b"__TRAVELER_ELEMENT_OPTIONS__", page)
-        self.assertIn("养成资源需求原型".encode("utf-8"), page)
+        self.assertIn("账号快照与养成方案".encode("utf-8"), page)
         self.assertIn(b"resource-plan-button", page)
         self.assertIn("更新所选角色状态并重算".encode("utf-8"), page)
         self.assertIn(b"resource-list-button", page)
         self.assertIn("结构化养成决策查询".encode("utf-8"), page)
         self.assertIn(b"decision-query-button", page)
-        self.assertIn("结构化账号导入边界".encode("utf-8"), page)
+        self.assertIn(b"resource-source", page)
+        self.assertIn(b"resource-snapshot-characters", page)
         self.assertIn(b"account-import-button", page)
         self.assertIn(b"account-export-button", page)
         self.assertIn(b"engine_results", page)
@@ -217,6 +218,50 @@ class ValidateGenerationTests(unittest.TestCase):
                 server.shutdown()
                 thread.join(timeout=5)
                 server.server_close()
+                restarted.close()
+
+    def test_saved_account_can_create_and_reopen_a_plan_without_simulation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = AcceptanceService(directory)
+            try:
+                imported = service.import_account_snapshot({
+                    "name": "手工账号",
+                    "source": {"kind": "manual"},
+                    "characters": [{
+                        "identity": "Neuvillette", "level": 80, "ascension": 5, "constellation": 0,
+                        "talents": {"auto": 8, "skill": 8, "burst": 8},
+                        "weapon_id": "Tome of the Eternal Flow", "weapon_level": 80, "weapon_ascension": 5,
+                    }],
+                    "inventory": {"items": [{"id": 202, "count": 50000}]},
+                })
+                payload = {
+                    "snapshot_id": imported["snapshot_id"],
+                    "goal": {"name": "手工计划", "characters": [
+                        {"character_id": "Neuvillette", "target_level": 90},
+                    ]},
+                }
+                saved = service.resource_plan(payload)
+                with self.assertRaisesRegex(ValueError, "仅选择一个"):
+                    service.resource_plan({**payload, "session_id": "simulation"})
+                bad_goal = {"name": "缺失角色", "characters": [{"character_id": "Arlecchino"}]}
+                with self.assertRaisesRegex(ValueError, "快照中存在"):
+                    service.resource_plan({**payload, "goal": bad_goal})
+            finally:
+                service.close()
+
+            restarted = AcceptanceService(directory)
+            try:
+                opened = restarted.get_resource_plan(saved["plan_id"])
+                snapshot_id = imported["snapshot_id"]
+                self.assertEqual(restarted.list_account_snapshots()["snapshots"][0]["id"], snapshot_id)
+                self.assertEqual(opened["snapshot_id"], snapshot_id)
+                self.assertEqual(opened["plan"]["data"]["account_source"]["kind"], "manual")
+                self.assertEqual(opened["plan"]["data"]["method"]["loadout_search"], "not_run")
+                rows = opened["plan"]["data"]["resources"]["lines"]
+                mora = next(row for row in rows if row["resource_id"] == 202)
+                self.assertEqual(mora["remaining"], mora["count"] - 50000)
+                self.assertTrue(any(row["remaining"] is None for row in rows if row["resource_id"] != 202))
+            finally:
                 restarted.close()
 
     def test_live_http_full_growth_workflow(self):
