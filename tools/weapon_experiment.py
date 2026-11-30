@@ -20,9 +20,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
+import subprocess
 import sys
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from tempfile import mkdtemp
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -38,9 +42,10 @@ from optimization.weapon_optimizer import (  # noqa: E402
     WeaponMember, WeaponOption, evaluate_member_weapon,
     optimize_weapons_and_artifacts,
 )
+from tools.simulate_account import DEFAULT_OUTPUT  # noqa: E402
 
 
-ACCOUNT = ROOT / "examples" / "simulated-account"
+ACCOUNT = DEFAULT_OUTPUT
 ROSTER = ["Arlecchino", "Raiden Shogun", "Furina", "Kamisato Ayaka"]
 POLE = "WEAPON_POLE"
 SWORD = "WEAPON_SWORD_ONE_HAND"
@@ -89,9 +94,44 @@ WEAPONS = [
 ]
 
 
+def experiment_account(path: Path | None) -> Path:
+    account = ACCOUNT if path is None else path
+    required_files = ("account.json", "account.sqlite3")
+    missing = [name for name in required_files if not (account / name).is_file()]
+    if not missing:
+        database_uri = (account / "account.sqlite3").resolve().as_uri() + "?mode=ro"
+        try:
+            with closing(sqlite3.connect(database_uri, uri=True)) as db:
+                if db.execute("SELECT 1 FROM artifacts LIMIT 1").fetchone():
+                    return account
+            problem = "库存中没有圣遗物"
+        except sqlite3.Error as exc:
+            problem = f"无法读取库存：{exc}"
+    else:
+        problem = f"缺少 {'、'.join(missing)}"
+    if path is not None:
+        raise ValueError(f"账号目录 {account} {problem}。请先运行 tools/simulate_account.py 生成账号。")
+
+    # The examples include published reports. Generate a separate account for this run.
+    build_dir = ROOT / "build"
+    build_dir.mkdir(exist_ok=True)
+    account = Path(mkdtemp(prefix="simulated-account-", dir=build_dir))
+    print(f"[account] 生成实验账号：{account}", flush=True)
+    subprocess.run([
+        sys.executable, str(ROOT / "tools" / "simulate_account.py"),
+        "--seed", "20261127", "--characters", "24", "--invested", "12",
+        "--artifacts", "320", "--max-nodes", "12000", "--skip-plan",
+        "--output", str(account),
+    ], check=True)
+    return account
+
+
 def load_account(path: Path) -> tuple[dict, Inventory, list[LoadoutPiece]]:
     account = json.loads((path / "account.json").read_text(encoding="utf-8"))
-    inventory = Inventory(path / "account.sqlite3")
+    database = path / "account.sqlite3"
+    if not database.is_file():
+        raise ValueError(f"找不到账号数据库：{database}")
+    inventory = Inventory(database)
     pieces = [
         LoadoutPiece(artifact_id=artifact_id, artifact=artifact)
         for artifact_id, artifact in inventory.artifacts()
@@ -207,12 +247,16 @@ def _markdown(report: dict) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="武器+圣遗物联合优化实验")
-    parser.add_argument("--account", type=Path, default=ACCOUNT)
+    parser.add_argument("--account", type=Path, help="已有模拟账号目录，省略时可自动生成")
     parser.add_argument("--max-nodes", type=int, default=80_000)
     parser.add_argument("--no-plan", action="store_true", help="不运行副本收益推荐")
     args = parser.parse_args()
 
-    account, inventory, pieces = load_account(args.account)
+    try:
+        account_dir = experiment_account(args.account)
+    except (ValueError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+    account, inventory, pieces = load_account(account_dir)
     members = []
     current = []
     for character in ROSTER:
@@ -289,10 +333,10 @@ def main() -> None:
         report["recommended_domain_id"] = plan["recommended_domain_id"]
         report["plan_warnings"] = plan["warnings"]
 
-    (args.account / "weapon-report.json").write_text(
+    (account_dir / "weapon-report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
     )
-    (args.account / "weapon-report.md").write_text(_markdown(report), encoding="utf-8")
+    (account_dir / "weapon-report.md").write_text(_markdown(report), encoding="utf-8")
     print(
         f"[done] party total {total_current:.0f} -> {total_optimal:.0f} "
         f"({(total_optimal / total_current - 1.0) * 100.0:+.2f}%)" if total_current > 0 else "[done]",
@@ -306,7 +350,7 @@ def main() -> None:
         )
     if report.get("recommended_domain_id"):
         print(f"  recommended domain: {report['recommended_domain_id']}")
-    print(f"[files] {args.account / 'weapon-report.md'}")
+    print(f"[files] {account_dir / 'weapon-report.md'}")
 
 
 if __name__ == "__main__":

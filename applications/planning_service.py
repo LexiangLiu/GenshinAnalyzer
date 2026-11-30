@@ -53,12 +53,16 @@ class PlanningService:
 
     @staticmethod
     def _cache_key(
+        account_snapshot_id: str,
+        goal_id: str,
         snapshot: Mapping[str, object],
         goal: Mapping[str, object],
         inventory: Mapping[str, object] | None,
         engine_results: Mapping[str, object] | None,
     ) -> str:
         payload = {
+            "account_snapshot_id": account_snapshot_id,
+            "goal_id": goal_id,
             "snapshot": snapshot,
             "goal": goal,
             "inventory": inventory or {},
@@ -106,6 +110,8 @@ class PlanningService:
         goal_row = self.goals.get(goal_id)
         goal = AccountGoal.from_dict(goal_row["goal"])
         cache_key = self._cache_key(
+            account_snapshot_id,
+            goal_id,
             account["snapshot"],
             goal_row["goal"],
             inventory,
@@ -351,10 +357,51 @@ class PlanningService:
                 action for action in data.get("actions", [])
                 if action["action_type"] == "artifact_farming"
             ]
+            engines = data.get("engine_results") or {}
+            account_farming = engines.get("monte_carlo") or {}
+            budget = account_farming.get("ranking_budget")
+            rankings = account_farming.get("rankings")
+            account_ranking = next((
+                tier.get("domains") for tier in (rankings if isinstance(rankings, list) else [])
+                if isinstance(tier, Mapping) and tier.get("resin") == budget
+            ), None)
+            if isinstance(account_ranking, list) and account_ranking:
+                source = "account_farming"
+                domains = account_ranking
+                recommended_id = account_farming.get("recommended_domain_id")
+                gain_key = "gain_per_100_resin_pct"
+            else:
+                source = "single_drop"
+                domain_plan = engines.get("domain_plan") or {}
+                domains = domain_plan.get("domains")
+                recommended_id = domain_plan.get("recommended_domain_id")
+                gain_key = "score_pct_per_100_resin"
+            domain_rows = [
+                domain for domain in (domains if isinstance(domains, list) else [])
+                if isinstance(domain, Mapping)
+            ]
+            recommended = next((
+                domain for domain in domain_rows
+                if recommended_id is not None and domain.get("domain_id") == recommended_id
+            ), None)
+            recommendation = None
+            reason = "此方案没有刷本分析结果。请先运行秘境规划或账号刷本，再保存养成方案。"
+            if domain_rows:
+                reason = "当前刷本分析没有推荐秘境。"
+            if recommended is not None:
+                recommendation = {
+                    "action_type": "artifact_farming",
+                    "domain_id": recommended["domain_id"],
+                    "domain_name": recommended.get("domain_name"),
+                    "source": source,
+                    "resin_budget": budget if source == "account_farming" else None,
+                    "gain_per_100_resin_pct": recommended.get(gain_key),
+                }
+                reason = None
             return {
                 "query": query,
-                "recommendation": None,
-                "reason": "秘境目标未重算；现有配装/账号刷本引擎未在本次资源方案中调用。",
+                "recommendation": recommendation,
+                "reason": reason,
                 "candidates": artifact_actions,
                 "confidence": data.get("confidence", {}),
             }

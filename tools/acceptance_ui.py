@@ -381,11 +381,18 @@ def _formula_choices(character: str, member: Mapping[str, Any]) -> list[dict[str
     }
     if weapon.get("id") is not None:
         common["weapon"] = weapon["id"]
+    common.update(member.get("model_options") or {})
     target = member.get("target_four_piece_set")
+    default_key = member.get("model")
+    if not default_key:
+        try:
+            default_key = get_damage_model(character, **common).key
+        except (TypeError, ValueError):
+            default_key = None
     result = []
     for key, metadata in available_models().items():
         selectable_composite = catalog_formula_selectable(key)
-        if not selectable_composite and key != member.get("model"):
+        if not selectable_composite and key != default_key:
             continue
         try:
             options = dict(common)
@@ -397,12 +404,14 @@ def _formula_choices(character: str, member: Mapping[str, Any]) -> list[dict[str
         result.append({
             "key": key,
             "label": model.label,
-            "default": key == member.get("model"),
+            "default": key == default_key,
             "category": metadata.get("category"),
             "attack": metadata.get("attack"),
             "accuracy": metadata.get("accuracy", "hand-written"),
             "selectable_composite": selectable_composite,
         })
+    if result and not any(choice["default"] for choice in result):
+        result[0]["default"] = True
     return result
 
 
@@ -1307,7 +1316,8 @@ class AcceptanceService:
         )
 
     def persistence_health(self) -> dict[str, Any]:
-        return self._planning.health()
+        with self._lock:
+            return self._planning.health()
 
     def persistence_backup(self, payload: object) -> dict[str, Any]:
         if not isinstance(payload, dict):
@@ -1358,7 +1368,8 @@ class AcceptanceService:
         )
 
     def list_resource_plans(self, payload: object = None) -> dict[str, Any]:
-        return {"plans": self._planning.list_plans()}
+        with self._lock:
+            return {"plans": self._planning.list_plans()}
 
     def compare_resource_plans(self, payload: object) -> dict[str, Any]:
         if not isinstance(payload, dict):
@@ -2303,7 +2314,10 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "未找到接口"})
             return
         try:
-            result = action(self._read_json())
+            payload = self._read_json()
+            # A restore swaps database files, so other HTTP actions must finish first.
+            with self.server.service._lock:
+                result = action(payload)
         except ValueError as exc:
             self._send_json(400, {"error": str(exc)})
             return

@@ -10,7 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _run(command: list[str]) -> dict:
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        command, cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", check=False,
+    )
     return {
         "command": command,
         "returncode": result.returncode,
@@ -20,9 +22,12 @@ def _run(command: list[str]) -> dict:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     checks = {
         "full_tests": _run([
             sys.executable,
+            "-X", "utf8",
             "-m",
             "unittest",
             "discover",
@@ -32,6 +37,7 @@ def main() -> int:
         ]),
         "benchmark": _run([
             sys.executable,
+            "-X", "utf8",
             "tools/benchmark_growth.py",
             "--repeats",
             "1",

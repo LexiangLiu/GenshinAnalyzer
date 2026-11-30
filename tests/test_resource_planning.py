@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 from account import AccountSnapshot, CharacterState
 from account import import_account_snapshot, import_account_snapshot_batch
@@ -261,6 +262,65 @@ class ResourcePlanningTests(unittest.TestCase):
             second_plan_id=second["plan_id"],
         )
         self.assertIn("comparison", difference)
+
+    def test_identical_snapshots_keep_distinct_plans_for_repeated_comparison(self):
+        service = PlanningService(self.root)
+        goal_id = service.goals.save(self.goal)
+        snapshot_ids = [service.accounts.save(self.snapshot) for _ in range(2)]
+        first, second = [
+            service.recalculate(account_snapshot_id=snapshot_id, goal_id=goal_id)
+            for snapshot_id in snapshot_ids
+        ]
+        difference = service.decision_query(
+            "plan_difference", plan_id=first["plan_id"], second_plan_id=second["plan_id"],
+        )["comparison"]
+        self.assertNotEqual(first["plan_id"], second["plan_id"])
+        self.assertEqual(difference["first"]["account_snapshot_id"], snapshot_ids[0])
+        self.assertEqual(difference["second"]["account_snapshot_id"], snapshot_ids[1])
+        self.assertFalse(difference["changed"])
+
+    def test_next_domain_uses_saved_rankings_and_reports_when_no_domain_is_recommended(self):
+        service = PlanningService(self.root)
+        snapshot_id = service.accounts.save(self.snapshot, "测试账号")
+        goal_id = service.goals.save(self.goal)
+
+        def query(engine_results):
+            plan = service.calculate_and_save(
+                account_snapshot_id=snapshot_id, goal_id=goal_id, engine_results=engine_results,
+            )
+            return service.decision_query("next_domain", plan_id=plan["plan_id"])
+
+        domain_plan = {
+            "recommended_domain_id": 982,
+            "domains": [{"domain_id": 982, "domain_name": "罪祸的终末", "score_pct_per_100_resin": 0.5}],
+        }
+        self.assertIsNone(query(None)["recommendation"])
+        fallback = query({"domain_plan": domain_plan})["recommendation"]
+        self.assertEqual(fallback["domain_name"], "罪祸的终末")
+        self.assertEqual(fallback["source"], "single_drop")
+        self.assertEqual(fallback["gain_per_100_resin_pct"], 0.5)
+
+        account_farming = {
+            "ranking_budget": 600,
+            "recommended_domain_id": 1151,
+            "rankings": [
+                {"resin": 200, "domains": [{"domain_id": 982, "domain_name": "罪祸的终末"}]},
+                {"resin": 600, "domains": [
+                    {"domain_id": 1151, "domain_name": "褪色的剧场", "gain_per_100_resin_pct": 0.75},
+                ]},
+            ],
+        }
+        engines = {"domain_plan": domain_plan, "monte_carlo": account_farming}
+        preference = query(engines)["recommendation"]
+        self.assertEqual(preference["domain_id"], 1151)
+        self.assertEqual(preference["source"], "account_farming")
+        self.assertEqual(preference["resin_budget"], 600)
+        self.assertEqual(preference["gain_per_100_resin_pct"], 0.75)
+
+        account_farming["recommended_domain_id"] = None
+        result = query(engines)
+        self.assertIsNone(result["recommendation"])
+        self.assertIn("没有推荐秘境", result["reason"])
 
     def test_calculation_cache_hits_and_partial_update_invalidates(self):
         service = PlanningService(self.root)
@@ -535,6 +595,41 @@ class ResourcePlanningTests(unittest.TestCase):
             manifest.write_text(content.replace('"sha256":', '"checksum":', 1), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "校验失败"):
                 PersistenceBackup(root).restore(backup_dir, replace=True)
+
+    def test_backup_restore_keeps_both_databases_when_second_file_is_invalid(self):
+        service = PlanningService(self.root)
+        snapshot_id = service.accounts.save(self.snapshot, "原始快照")
+        backup = service.persistence
+        with tempfile.TemporaryDirectory() as destination:
+            backup_dir = Path(backup.create(destination)["backup_dir"])
+            service.accounts.update(snapshot_id, self.snapshot, "修改后的快照")
+            before = {path: path.read_bytes() for path in (backup.accounts_db, backup.cache_db)}
+            with (backup_dir / backup.cache_db.name).open("ab") as handle:
+                handle.write(b"invalid checksum")
+            with self.assertRaisesRegex(ValueError, backup.cache_db.name):
+                backup.restore(backup_dir, replace=True)
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
+
+    def test_backup_restore_rolls_back_both_databases_when_second_replace_fails(self):
+        service = PlanningService(self.root)
+        snapshot_id = service.accounts.save(self.snapshot, "原始快照")
+        backup = service.persistence
+        original_replace = Path.replace
+
+        def replace(path, target):
+            if path.parent.name.startswith(".restore-") and path.name == backup.cache_db.name:
+                raise OSError("injected replacement failure")
+            return original_replace(path, target)
+
+        with tempfile.TemporaryDirectory() as destination:
+            backup_dir = Path(backup.create(destination)["backup_dir"])
+            service.accounts.update(snapshot_id, self.snapshot, "修改后的快照")
+            before = {path: path.read_bytes() for path in (backup.accounts_db, backup.cache_db)}
+            with patch.object(Path, "replace", replace):
+                with self.assertRaisesRegex(OSError, "injected replacement failure"):
+                    backup.restore(backup_dir, replace=True)
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
+            self.assertEqual(list(self.root.glob(".restore-*")), [])
 
     def test_planning_state_survives_service_restart(self):
         with tempfile.TemporaryDirectory() as directory:

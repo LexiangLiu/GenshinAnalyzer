@@ -227,11 +227,13 @@ def calculate_growth_plan(
     formula_result = engine_results.get("formula")
     expectation_result = engine_results.get("expectation")
     monte_carlo_result = engine_results.get("monte_carlo")
+    domain_plan_result = engine_results.get("domain_plan")
     engine_summary = {
         "loadout": loadout_result if isinstance(loadout_result, Mapping) else None,
         "formula": formula_result if isinstance(formula_result, Mapping) else None,
         "expectation": expectation_result if isinstance(expectation_result, Mapping) else None,
         "monte_carlo": monte_carlo_result if isinstance(monte_carlo_result, Mapping) else None,
+        "domain_plan": domain_plan_result if isinstance(domain_plan_result, Mapping) else None,
         "errors": [
             dict(item)
             for item in (engine_results.get("errors") or ())
@@ -345,7 +347,7 @@ def calculate_growth_plan(
         "engine_results": engine_summary,
         "limitations": [
             "摩拉与突破/天赋/武器物品来源来自离线图鉴，不代表实时账号库存。",
-            "圣遗物需求未重新运行配装和秘境优化；树脂收益标记为 unknown。",
+            "秘境推荐使用方案保存的刷本分析。缺少计算结果的圣遗物行动保留未知的树脂需求。",
             "活动收益只来自已验证且在有效期内的结构化配置。",
             "未校准公式不会伪装成可评分结果。",
         ],

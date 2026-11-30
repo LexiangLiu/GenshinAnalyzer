@@ -13,6 +13,7 @@ from tools.acceptance_ui import (
     AcceptanceHTTPServer,
     AcceptanceRequestHandler,
     AcceptanceService,
+    _formula_choices,
     _public_formula,
     _formula_models_for_member,
     _projection_comparison,
@@ -37,6 +38,15 @@ from data.references import traveler_forms
 
 
 class ValidateGenerationTests(unittest.TestCase):
+    def test_generated_members_resolve_default_formula_without_explicit_model(self):
+        for name in ("Neuvillette", "Arlecchino", "Traveler (Anemo)"):
+            with self.subTest(character=name):
+                choices = _formula_choices(name, {"character": name})
+                self.assertEqual(
+                    [choice["key"] for choice in choices if choice["default"]],
+                    [get_damage_model(name).key],
+                )
+
     def test_defaults_and_configurable_seed(self):
         self.assertEqual(
             validate_generation({"characters": 3, "artifacts": 80, "seed": 17}),
@@ -234,6 +244,10 @@ class ValidateGenerationTests(unittest.TestCase):
                     "seed": 73,
                 })
                 row = generated["account"]["optimizable_roster"][0]
+                self.assertEqual(
+                    [formula["key"] for formula in row["formula_models"] if formula["default"]],
+                    [get_damage_model(row["character"]).key],
+                )
                 goal = {
                     "name": "live养成目标",
                     "horizon": "short",

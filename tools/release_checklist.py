@@ -10,7 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _run(command: list[str]) -> dict:
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        command, cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", check=False,
+    )
     return {
         "command": command,
         "returncode": result.returncode,
@@ -20,7 +22,9 @@ def _run(command: list[str]) -> dict:
 
 
 def main() -> int:
-    preflight = _run([sys.executable, "tools/run_preflight.py"])
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    preflight = _run([sys.executable, "-X", "utf8", "tools/run_preflight.py"])
     status = _run([
         "git",
         "--no-pager",

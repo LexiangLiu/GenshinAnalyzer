@@ -1,7 +1,7 @@
 """Simulate repeated artifact farming and refresh the joint recommendation.
 
-The tool starts from the realistic account in ``examples/simulated-account``,
-copies its database, then for several rounds:
+The tool starts from a generated account, copies its database, then for
+several rounds:
 
 1. ranks candidate domains for the current weapon + artifact builds;
 2. farms the recommended (or a fixed) domain and enhances the five-star drops;
@@ -10,7 +10,7 @@ copies its database, then for several rounds:
 
     python tools/farming_loop.py
     python tools/farming_loop.py --rounds 5 --drops-per-round 10
-    python tools/farming_loop.py --fixed-domain 982 --no-equip
+    python tools/farming_loop.py --fixed-domain 982 --equip
 
 Outputs ``farming-report.json`` and ``farming-report.md`` plus a copy of the
 farmed database in the output directory.
@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,11 +30,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from artifact_sim import Inventory, simulate_farming_loop  # noqa: E402
-
-try:
-    from weapon_experiment import ACCOUNT, ROSTER, load_account, current_member
-except ImportError:  # pragma: no cover - when imported as tools.farming_loop
-    from tools.weapon_experiment import ACCOUNT, ROSTER, load_account, current_member
+from tools.weapon_experiment import ROSTER, current_member, experiment_account  # noqa: E402
 
 
 def _pct(value: float | None) -> str:
@@ -145,7 +142,7 @@ def _markdown(report: dict, output: Path) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="自动模拟刷取圣遗物并更新配装推荐")
-    parser.add_argument("--account", type=Path, default=ACCOUNT)
+    parser.add_argument("--account", type=Path, help="已有模拟账号目录，省略时可自动生成")
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--drops-per-round", type=int, default=8)
@@ -164,15 +161,17 @@ def main() -> None:
                         help="把每轮最优配装写回模拟数据库的角色档案")
     args = parser.parse_args()
 
-    output = args.output or (args.account / "farming-loop")
+    try:
+        account_dir = experiment_account(args.account)
+    except (ValueError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+    output = args.output or (account_dir / "farming-loop")
     output.mkdir(parents=True, exist_ok=True)
-    source_db = args.account / "account.sqlite3"
-    if not source_db.exists():
-        raise SystemExit(f"找不到账号数据库：{source_db}")
+    source_db = account_dir / "account.sqlite3"
     target_db = output / "farming-account.sqlite3"
     shutil.copy2(source_db, target_db)
 
-    account = json.loads((args.account / "account.json").read_text(encoding="utf-8"))
+    account = json.loads((account_dir / "account.json").read_text(encoding="utf-8"))
     inventory = Inventory(target_db)
     members = [current_member(character, account, inventory)[0] for character in ROSTER]
     domains = [int(item.strip()) for item in args.domains.split(",") if item.strip()]
@@ -202,7 +201,7 @@ def main() -> None:
     )
     report = result.describe()
     report["meta"] = {
-        "account": str(args.account),
+        "account": str(account_dir),
         "roster": [member.label for member in members],
         "rounds": args.rounds,
         "drops_per_round": args.drops_per_round,

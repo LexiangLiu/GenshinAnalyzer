@@ -3,6 +3,9 @@ import unittest
 from unittest.mock import patch
 import io
 import json
+import subprocess
+import sys
+import tempfile
 from contextlib import redirect_stdout
 
 
@@ -18,6 +21,24 @@ _CORE_PACKAGES = (
 
 
 class ArchitectureCompatibilityTests(unittest.TestCase):
+    def test_documented_benchmark_runs_as_script_without_pythonpath(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, "-I", "-X", "utf8", str(ROOT / "tools/benchmark_growth.py"), "--repeats", "1"],
+                cwd=directory, capture_output=True, encoding="utf-8", check=True,
+            )
+        self.assertEqual(json.loads(result.stdout)["repeats"], 1)
+
+    def test_explicit_incomplete_experiment_account_does_not_create_a_database(self):
+        from tools.weapon_experiment import experiment_account
+
+        with tempfile.TemporaryDirectory() as directory:
+            account = Path(directory)
+            (account / "account.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "account.sqlite3"):
+                experiment_account(account)
+            self.assertFalse((account / "account.sqlite3").exists())
+
     def test_domain_packages_do_not_import_http_or_acceptance_ui(self):
         forbidden = (
             "tools.acceptance_ui",

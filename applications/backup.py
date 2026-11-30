@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Mapping
+from tempfile import TemporaryDirectory
 
 
 def _sha256(path: Path) -> str:
@@ -109,29 +110,64 @@ class PersistenceBackup:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             raise ValueError("备份 manifest 不是有效 JSON") from exc
-        if manifest.get("schema_version") != 1:
+        if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
             raise ValueError("不支持的备份版本")
-        restored = []
-        for name, metadata in manifest.get("files", {}).items():
-            if name not in ("accounts.sqlite3", "calculation_cache.sqlite3"):
-                raise ValueError(f"备份包含未知文件：{name}")
-            source = backup_dir / name
-            if not source.is_file():
-                raise ValueError(f"备份缺少数据库文件：{name}")
-            if _sha256(source) != metadata.get("sha256"):
-                raise ValueError(f"备份校验失败：{name}")
-            check = _quick_check(source)
-            if not check["ok"]:
-                raise ValueError(f"备份数据库损坏：{name}：{check['reason']}")
-            target = self.root / name
-            staged = target.with_name(target.name + ".restore")
-            with closing(sqlite3.connect(source)) as source_db:
-                with closing(sqlite3.connect(staged)) as target_db:
-                    source_db.backup(target_db)
-            staged.replace(target)
-            restored.append(name)
+        files = manifest.get("files")
+        if not isinstance(files, dict) or not files:
+            raise ValueError("备份 manifest 缺少数据库文件清单")
+
+        with TemporaryDirectory(prefix=".restore-", dir=self.root) as directory:
+            staging = Path(directory)
+            for name, metadata in files.items():
+                if name not in (self.accounts_db.name, self.cache_db.name):
+                    raise ValueError(f"备份包含未知文件：{name}")
+                source = backup_dir / name
+                if not source.is_file():
+                    raise ValueError(f"备份缺少数据库文件：{name}")
+                staged = staging / name
+                shutil.copyfile(source, staged)
+                if not isinstance(metadata, dict) or _sha256(staged) != metadata.get("sha256"):
+                    raise ValueError(f"备份校验失败：{name}")
+                check = _quick_check(staged)
+                if not check["ok"]:
+                    raise ValueError(f"备份数据库损坏：{name}：{check['reason']}")
+
+            for name in files:
+                target = self.root / name
+                if target.exists() and not target.is_file():
+                    raise ValueError(f"数据库目标不是文件：{target}")
+                if any((self.root / f"{name}-{suffix}").exists() for suffix in ("wal", "shm", "journal")):
+                    raise ValueError(f"数据库仍有活动日志：{name}。请关闭其他使用该目录的进程后重试。")
+
+            originals: dict[Path, Path | None] = {}
+            try:
+                for name in files:
+                    target = self.root / name
+                    original = self.root / f"{staging.name}-{name}.previous" if target.exists() else None
+                    if original is not None:
+                        target.replace(original)
+                    originals[target] = original
+                    (staging / name).replace(target)
+            except OSError as exc:
+                # Keep any original file that the filesystem prevents us from putting back.
+                rollback_errors = []
+                for target, original in reversed(originals.items()):
+                    try:
+                        if original is None:
+                            target.unlink(missing_ok=True)
+                        else:
+                            original.replace(target)
+                    except OSError as rollback_error:
+                        rollback_errors.append(f"{original or target}：{rollback_error}")
+                if rollback_errors:
+                    raise RuntimeError("恢复失败，部分文件未能回滚：" + "；".join(rollback_errors)) from exc
+                raise
+
+            for original in originals.values():
+                if original is not None:
+                    original.unlink()
         return {
             "schema_version": 1,
-            "restored": restored,
+            "restored": list(files),
             "health": self.health(),
         }

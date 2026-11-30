@@ -548,6 +548,7 @@
       mode: "single",
       optimization: null,
       optimizationPending: false,
+      domainPlan: null,
       expectation: null,
       expectationPending: false,
       expectationRequest: 0,
@@ -735,6 +736,7 @@
       state.account = data;
       state.optimization = null;
       state.optimizationPending = false;
+      state.domainPlan = null;
       state.expectation = null;
       state.expectationPending = false;
       state.expectationRequest += 1;
@@ -916,6 +918,7 @@
         || !validFormulaObjectives(formulaObjectives);
       if (state.optimization && !optimizationMatchesControls()) {
         state.optimization = null;
+        state.domainPlan = null;
         state.expectation = null;
         state.expectationPending = false;
         state.expectationRequest += 1;
@@ -1041,7 +1044,9 @@
                   === (formulas.find((formula) => formula.default)?.key || formulas[0].key));
               rows.forEach((row) => {
                 row.querySelector(".formula-model-check").checked = row === chosen;
-                row.querySelector(".formula-model-weight").disabled = row !== chosen;
+                const weight = row.querySelector(".formula-model-weight");
+                weight.disabled = row !== chosen;
+                if (row === chosen) weight.value = "1";
               });
             } else {
               const rows = [...controls.querySelectorAll(".formula-choice")];
@@ -1091,6 +1096,7 @@
             weight.disabled = !check.checked;
             check.addEventListener("change", () => {
               if (modeSelect.value === "single" && check.checked) {
+                weight.value = "1";
                 controls.querySelectorAll(".formula-model-check").forEach((other) => {
                   if (other !== check) other.checked = false;
                 });
@@ -1143,7 +1149,12 @@
       list.replaceChildren();
       accountList.replaceChildren();
       domains.forEach((domain) => {
-        list.append(domainOption(domain, true, () => updatePlanButton()));
+        list.append(domainOption(domain, true, () => {
+          state.domainPlan = null;
+          byId("plan-results-panel").classList.add("hidden");
+          setStatus("plan-status", "");
+          updatePlanButton();
+        }));
         accountList.append(domainOption(domain, false, (input) => {
           const selectedCount = accountList.querySelectorAll('input:checked').length;
           if (input.checked && selectedCount > 8) {
@@ -2013,6 +2024,7 @@
       const button = byId("optimize-button");
       button.disabled = true;
       state.optimizationPending = true;
+      state.domainPlan = null;
       invalidateExpectations();
       invalidateAccountFarming();
       byId("plan-results-panel").classList.add("hidden");
@@ -2190,6 +2202,13 @@
         status: "draft"
       };
       const button = byId("resource-plan-button");
+      const latestDomainPlan = state.domainPlan;
+      const domainRanking = latestDomainPlan && {
+        recommended_domain_id: latestDomainPlan.recommended_domain_id,
+        domains: latestDomainPlan.domains.map(({ domain_id, domain_name, score_pct_per_100_resin }) => ({
+          domain_id, domain_name, score_pct_per_100_resin
+        }))
+      };
       button.disabled = true;
       setStatus("resource-plan-status", "正在汇总离线图鉴资源、保存方案并标记缺失字段…");
       try {
@@ -2204,6 +2223,7 @@
               ? {objectives: state.optimization.formula_objectives}
               : null,
             expectation: state.expectation || null,
+            domain_plan: domainRanking,
             monte_carlo: state.accountFarming || null
           }
         });
@@ -2252,6 +2272,7 @@
         byId("resource-update-button").disabled = false;
         byId("resource-list-button").disabled = false;
         byId("resource-compare-first").value = result.plan_id;
+        byId("resource-compare-second").value = "";
         byId("decision-query-button").disabled = false;
         setStatus(
           "resource-plan-status",
@@ -2265,7 +2286,9 @@
     });
 
     byId("resource-update-button").addEventListener("click", async () => {
-      if (!state.resourcePlan) return;
+      const previousPlan = state.resourcePlan;
+      if (!previousPlan) return;
+      const button = byId("resource-update-button");
       const targetLevel = Number(byId("resource-target-level").value);
       const targetTalent = Number(byId("resource-target-talent").value);
       const targetWeaponLevel = Number(byId("resource-target-weapon-level").value);
@@ -2281,10 +2304,11 @@
           weapon_level: targetWeaponLevel
         }
       ]));
+      button.disabled = true;
       setStatus("resource-loop-status", "正在创建更新后的账号快照并保留旧方案…");
       try {
         const updated = await post("/api/account-state-update", {
-          snapshot_id: state.resourcePlan.snapshot_id,
+          snapshot_id: previousPlan.snapshot_id,
           character_updates: characterUpdates,
           metadata_updates: {
             last_partial_update: "character_goal_state"
@@ -2292,23 +2316,17 @@
         });
         const recalculated = await post("/api/recalculate-resource-plan", {
           snapshot_id: updated.snapshot_id,
-          goal_id: state.resourcePlan.goal_id,
+          goal_id: previousPlan.goal_id,
           name: "状态更新后养成方案",
-          inventory: [],
-          engine_results: {
-            loadout: state.optimization?.result || null,
-            formula: state.optimization?.formula_objectives
-              ? {objectives: state.optimization.formula_objectives}
-              : null,
-            expectation: state.expectation || null,
-            monte_carlo: state.accountFarming || null
-          }
+          inventory: []
         });
+        if (state.resourcePlan !== previousPlan) return;
         state.resourcePlan = {
           snapshot_id: updated.snapshot_id,
-          goal_id: state.resourcePlan.goal_id,
+          goal_id: previousPlan.goal_id,
           plan_id: recalculated.plan_id
         };
+        byId("resource-compare-first").value = previousPlan.plan_id;
         byId("resource-compare-second").value = recalculated.plan_id;
         byId("resource-loop-results").replaceChildren();
         const card = document.createElement("div");
@@ -2319,6 +2337,8 @@
         setStatus("resource-loop-status", "状态已局部更新，旧方案仍保留，新方案已重算。");
       } catch (error) {
         setStatus("resource-loop-status", error.message, true);
+      } finally {
+        button.disabled = false;
       }
     });
 
@@ -2499,19 +2519,32 @@
     byId("decision-query-button").addEventListener("click", async () => {
       if (!state.resourcePlan) return;
       const query = byId("decision-query-type").value;
-      const secondId = byId("resource-compare-second").value.trim();
+      const compare = query === "plan_difference";
+      const firstId = compare ? byId("resource-compare-first").value.trim() : state.resourcePlan.plan_id;
+      const secondId = compare ? byId("resource-compare-second").value.trim() : null;
+      if (compare && (!firstId || !secondId || firstId === secondId)) {
+        setStatus("decision-query-status", "请填写两个不同的方案 ID。", true);
+        return;
+      }
       setStatus("decision-query-status", "正在执行结构化养成决策查询…");
       try {
         const result = await post("/api/decision-query", {
           query,
-          plan_id: state.resourcePlan.plan_id,
-          second_plan_id: query === "plan_difference" ? secondId : null
+          plan_id: firstId,
+          second_plan_id: secondId
         });
         const content = byId("decision-query-results");
         content.replaceChildren();
         const card = document.createElement("div");
         card.className = "domain-card";
-        if (result.recommendation) {
+        if (query === "next_domain" && result.recommendation) {
+          const domain = result.recommendation;
+          const basis = domain.source === "account_farming"
+            ? `账号刷本，${number(domain.resin_budget, 0)} 树脂预算` : "单件掉落收益";
+          const gain = Number.isFinite(domain.gain_per_100_resin_pct)
+            ? `预计每百树脂收益 ${number(domain.gain_per_100_resin_pct)}%。` : "";
+          card.textContent = `推荐 ${domain.domain_name}（${basis}）。${gain}`;
+        } else if (result.recommendation) {
           card.textContent = `${result.query}：推荐 ${result.recommendation.action_type || "待定"}，可达性 ${result.recommendation.feasibility || "unknown"}`;
         } else if (result.reason) {
           card.textContent = `${result.reason}`;
@@ -2661,7 +2694,8 @@
           setStatus("plan-status", "规划完成，但期间角色或秘境筛选发生变化；请按当前配置重新运行。");
           return;
         }
-        renderPlan(data.result);
+        state.domainPlan = data.result;
+        renderPlan(state.domainPlan);
         setStatus("plan-status", "规划完成，已按每 100 树脂收益排序并标出推荐秘境。");
       } catch (error) {
         setStatus("plan-status", error.message, true);
