@@ -72,6 +72,7 @@
     #resource-role-targets fieldset { min-width: 0; margin: 10px 0; }
     #resource-role-targets .advanced { margin-top: 0; padding-top: 0; border: 0; }
     .material-source-list p { margin: 4px 0; }
+    .material-source-list a { color: var(--accent); text-underline-offset: .18em; }
     .material-source-controls { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-top: 10px; }
     .material-inventory-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, 8rem); gap: .6rem; align-items: center; padding: .35rem 0; }
     .material-inventory-row small { display: block; color: var(--muted); }
@@ -2513,7 +2514,15 @@
               if (schedule) {
                 const source = document.createElement("p");
                 source.textContent = [schedule.region, schedule.entrance, schedule.stage, schedule.days.join("、")].filter(Boolean).join(" · ");
-                item.append(source);
+                const url = new URL("https://lexiangliu.github.io/GenshinAnalyzer/");
+                url.searchParams.set("query", row.acquisition.resource_id);
+                const calendar = document.createElement("a");
+                calendar.href = url;
+                calendar.target = "_blank";
+                calendar.rel = "noopener noreferrer";
+                calendar.textContent = "在公开日历中查看";
+                calendar.setAttribute("aria-label", `在公开日历中查看${row.name}`);
+                item.append(source, calendar);
               }
               if (hints.length || !schedule) {
                 const source = document.createElement("p");
