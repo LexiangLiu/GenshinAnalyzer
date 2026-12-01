@@ -342,11 +342,15 @@ class PlanningService:
     def export_snapshot(self, snapshot_id: str) -> dict:
         return self.accounts.export(snapshot_id)
 
-    def import_snapshot(self, payload: Mapping[str, object], name: str | None = None) -> dict:
+    def import_snapshot(
+        self, payload: Mapping[str, object], name: str | None = None, *, default_name: str = "导入账号快照",
+    ) -> dict:
         snapshot = import_account_snapshot(payload)
+        metadata = payload.get("metadata") if payload.get("export_format") == "genshin-analyzer-account" else None
+        exported_name = metadata.get("name") if isinstance(metadata, Mapping) else None
         snapshot_id = self.accounts.save(
             snapshot,
-            name or "导入账号快照",
+            str(name or exported_name or default_name),
         )
         return {
             "snapshot_id": snapshot_id,

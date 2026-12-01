@@ -264,6 +264,24 @@ class ValidateGenerationTests(unittest.TestCase):
             finally:
                 restarted.close()
 
+    def test_exported_snapshot_preserves_its_name_when_imported_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = AcceptanceService(directory)
+            try:
+                original = service.import_account_snapshot({
+                    "name": "本地材料记录",
+                    "source": {"kind": "manual"},
+                    "characters": [],
+                    "inventory": {"items": [{"id": 202, "count": 21}]},
+                })
+                exported = service.export_account_snapshot({"snapshot_id": original["snapshot_id"]})
+                imported = service.import_account_snapshot(exported)
+                self.assertNotEqual(original["snapshot_id"], imported["snapshot_id"])
+                self.assertEqual(imported["snapshot"]["name"], "本地材料记录")
+                self.assertEqual(imported["snapshot"]["snapshot"], exported["snapshot"])
+            finally:
+                service.close()
+
     def test_live_http_full_growth_workflow(self):
         with tempfile.TemporaryDirectory() as directory:
             service = AcceptanceService(directory)

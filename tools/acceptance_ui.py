@@ -52,7 +52,6 @@ from tools.simulate_account import (
 )
 from data.game_data import SETS
 from account.models import AccountSnapshot, CharacterState
-from account.importer import import_account_snapshot
 from account.importer import import_account_snapshot_batch
 from applications.planning_service import PlanningService
 from goals.models import AccountGoal
@@ -62,6 +61,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE = Path(__file__).with_name("acceptance_ui.html")
 MAX_SAFE_INTEGER = 2**53 - 1
 DETAIL_PAGE_SIZE = 24
+SNAPSHOT_IMPORT_LIMIT = 2 * 1024 * 1024
 
 
 def _integer(value: object, label: str, minimum: int, maximum: int) -> int:
@@ -1283,15 +1283,12 @@ class AcceptanceService:
     def import_account_snapshot(self, payload: object) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("请求内容必须是 JSON 对象")
-        snapshot = import_account_snapshot(payload)
-        snapshot_id = self._planning.accounts.save(
-            snapshot,
-            str(payload.get("name") or "结构化导入账号"),
+        result = self._planning.import_snapshot(
+            payload, name=payload.get("name"), default_name="结构化导入账号",
         )
         return {
             "schema_version": 1,
-            "snapshot_id": snapshot_id,
-            "snapshot": self._planning.accounts.get(snapshot_id),
+            **result,
             "source": "local_structured_import",
             "external_api": "not_implemented",
         }
@@ -2238,7 +2235,8 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
             for form in traveler_forms(language="zh")
         )
         page = page.replace("__TRAVELER_ELEMENT_OPTIONS__", form_options)
-        return page.replace("__ARTIFACT_LIMIT__", str(MAX_ARTIFACT_INVENTORY)).encode("utf-8")
+        page = page.replace("__ARTIFACT_LIMIT__", str(MAX_ARTIFACT_INVENTORY))
+        return page.replace("__SNAPSHOT_IMPORT_LIMIT__", str(SNAPSHOT_IMPORT_LIMIT)).encode("utf-8")
 
     def _send_json(self, status: int, body: dict[str, Any]) -> None:
         content = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -2249,13 +2247,13 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(content)
 
-    def _read_json(self) -> object:
+    def _read_json(self, limit: int = 64 * 1024) -> object:
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError as exc:
             raise ValueError("请求长度无效") from exc
-        if length < 0 or length > 65536:
-            raise ValueError("请求内容超过 64 KiB")
+        if length < 0 or length > limit:
+            raise ValueError(f"请求内容超过 {limit // 1024} KiB")
         try:
             return json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -2395,7 +2393,10 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "未找到接口"})
             return
         try:
-            payload = self._read_json()
+            if route in ("/api/account-import", "/api/account-import-batch", "/api/account-snapshot-import"):
+                payload = self._read_json(SNAPSHOT_IMPORT_LIMIT)
+            else:
+                payload = self._read_json()
             # A restore swaps database files, so other HTTP actions must finish first.
             with self.server.service._lock:
                 result = action(payload)

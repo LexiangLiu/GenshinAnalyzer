@@ -484,8 +484,11 @@
       </div>
       <div class="panel-body resource-workspace">
         <div>
+          <label class="field">选择本地 JSON 文件
+            <input id="account-import-file" type="file" accept=".json,application/json">
+          </label>
           <label class="field">本地账号快照 JSON
-            <textarea id="account-import-json" rows="5" maxlength="65536"></textarea>
+            <textarea id="account-import-json" rows="5" maxlength="__SNAPSHOT_IMPORT_LIMIT__"></textarea>
           </label>
           <div class="button-row">
             <button id="account-template-button" class="button secondary" type="button">填入示例 JSON</button>
@@ -500,7 +503,7 @@
           </label>
           <div class="button-row">
             <button id="account-refresh-button" class="button secondary" type="button">刷新快照列表</button>
-            <button id="account-export-button" class="button secondary" type="button" disabled>导出所选快照 JSON</button>
+            <button id="account-export-button" class="button secondary" type="button" disabled>下载所选快照 JSON</button>
           </div>
           <div id="resource-source-status" class="status" role="status"></div>
           <fieldset id="resource-snapshot-roster" class="hidden">
@@ -661,6 +664,7 @@
       detailSearchTimer: null
     };
     const byId = (id) => document.getElementById(id);
+    const snapshotImportLimit = __SNAPSHOT_IMPORT_LIMIT__;
     const slotNames = { FLOWER: "生之花", PLUME: "死之羽", SANDS: "时之沙", GOBLET: "空之杯", CIRCLET: "理之冠" };
     const statNames = {
       HP: "生命值", ATK: "攻击力", DEF: "防御力", HP_PERCENT: "生命值百分比", ATK_PERCENT: "攻击力百分比",
@@ -3265,6 +3269,27 @@
     byId("resource-snapshot-characters").addEventListener("change", updateResourceControls);
     byId("account-refresh-button").addEventListener("click", () => refreshSnapshots());
 
+    let snapshotFileRead = 0;
+    byId("account-import-file").addEventListener("change", async (event) => {
+      const request = ++snapshotFileRead;
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+      if (file.size > snapshotImportLimit) {
+        setStatus("account-import-status", "快照文件超过 2 MiB。", true);
+        return;
+      }
+      try {
+        const source = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
+        if (request !== snapshotFileRead) return;
+        JSON.parse(source);
+        byId("account-import-json").value = source;
+        setStatus("account-import-status", `已读取 ${file.name}。检查内容后可校验并保存。`);
+      } catch {
+        if (request === snapshotFileRead) setStatus("account-import-status", "所选文件不是有效的 UTF-8 JSON。", true);
+      }
+    });
+
     byId("account-template-button").addEventListener("click", () => {
       byId("account-import-json").value = JSON.stringify({
         name: "我的账号",
@@ -3321,8 +3346,10 @@
         const result = await post("/api/account-export", {
           snapshot_id: id,
         });
-        byId("account-import-json").value = JSON.stringify(result, null, 2);
-        setStatus("account-import-status", "当前快照 JSON 已导出到文本框，可复制保存或重新导入。");
+        const source = JSON.stringify(result, null, 2);
+        byId("account-import-json").value = source;
+        downloadText(`${source}\n`, `genshin-account-${id.slice(0, 8)}.json`, "application/json;charset=utf-8");
+        setStatus("account-import-status", "已下载当前快照 JSON，也可从文本框复制。");
       } catch (error) {
         setStatus("account-import-status", error.message, true);
       }
