@@ -41,6 +41,15 @@ def main() -> None:
             [executable("genshin-analyzer"), "--help"],
             cwd=workdir, env=environment, capture_output=True, timeout=30, check=True,
         )
+        calendar_path = workdir / "calendar"
+        subprocess.run(
+            [sys.executable, "-m", "tools.build_material_calendar", "--output", calendar_path],
+            cwd=workdir, env=environment, capture_output=True, timeout=30, check=True,
+        )
+        require(
+            {path.name for path in calendar_path.iterdir()} == {"index.html", "calendar.js", "materials.json"},
+            "The packaged calendar did not build its three public assets",
+        )
 
         log_path = workdir / "server.log"
         with log_path.open("wb") as log:

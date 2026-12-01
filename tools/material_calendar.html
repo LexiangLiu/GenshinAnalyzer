@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="按星期、地区或材料名称查询原神天赋和武器突破素材的秘境开放日。">
+  <meta name="theme-color" content="#0e1b20">
+  <title>原神养成素材日历 · GenshinAnalyzer</title>
+  <link rel="icon" href="data:,">
+  <script src="calendar.js" defer></script>
+  <style>
+    :root { color-scheme: dark; font: 100%/1.55 system-ui, "Microsoft YaHei UI", sans-serif; background: #0e1b20; color: #e4eeee; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    a { color: #9adfca; text-underline-offset: .2rem; }
+    .shell { max-width: 75rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 2.75rem); }
+    header { background: linear-gradient(110deg, #12262c, #142c31 72%, #203c3a); border-bottom: 1px solid #34514f; }
+    nav { display: flex; flex-wrap: wrap; gap: .7rem 1.5rem; align-items: center; justify-content: space-between; padding: 1.2rem 0; }
+    nav a { font-size: .9rem; }
+    .brand { text-decoration: none; font-weight: 700; color: #e4eeee; letter-spacing: .01em; }
+    .intro { padding: 1.3rem 0 2.5rem; }
+    h1 { margin: 0 0 .45rem; font-size: clamp(1.8rem, 4vw, 3.2rem); letter-spacing: -.04em; line-height: 1.2; }
+    .intro p { margin: 0; color: #bbd2d2; }
+    main { padding-block: 1.6rem 2.5rem; }
+    .filters { display: grid; grid-template-columns: minmax(12rem, 1.7fr) repeat(3, minmax(8.5rem, 1fr)); gap: .85rem 1rem; }
+    label { display: grid; gap: .28rem; min-width: 0; }
+    label span { color: #c3d3d3; font-size: .9rem; font-weight: 600; }
+    input, select { width: 100%; min-width: 0; font: inherit; color: inherit; padding: .55rem .7rem; border: 1px solid #405d61; border-radius: .48rem; background-color: #172b30; }
+    input::placeholder { color: #a3b8bb; }
+    :focus-visible { outline: 2px solid #9bf1ce; outline-offset: 2px; }
+    #result-status { color: #bed1d0; margin: 1.25rem 0 .75rem; min-height: 1.6em; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.3rem), 1fr)); align-items: start; gap: .85rem; }
+    .domain { border: 1px solid #365354; border-top: .18rem solid #75bfa6; border-radius: .6rem; background: #16292d; padding: .9rem 1rem .75rem; }
+    .domain h2 { margin: 0; font-size: 1.12rem; line-height: 1.45; overflow-wrap: anywhere; }
+    .domain .meta { margin: .23rem 0 .55rem; font-size: .84rem; color: #bdcdcd; }
+    .domain .days { color: #afebd3; font-size: .88rem; margin: 0; }
+    .domain ul { padding: 0; margin: .7rem 0 0; list-style: none; }
+    .domain li { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .36rem 0; border-top: 1px solid #334c4d; }
+    .domain li span:last-child { color: #cbbd8e; white-space: nowrap; font-size: .84rem; }
+    footer { color: #aebfc1; border-top: 1px solid #34514f; padding: 1.2rem 0 2.2rem; font-size: .9rem; }
+    @media(max-width: 50rem) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media(max-width: 23rem) { .filters { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell">
+      <nav aria-label="项目链接">
+        <a class="brand" href="https://github.com/LexiangLiu/GenshinAnalyzer">GenshinAnalyzer</a>
+        <a href="https://github.com/LexiangLiu/GenshinAnalyzer/releases/latest">下载本地应用</a>
+      </nav>
+      <div class="intro">
+        <h1>原神养成素材日历</h1>
+        <p>查询天赋和武器突破素材的秘境开放日。</p>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="filters" aria-label="筛选素材">
+      <label><span>搜索素材或秘境</span><input id="query" type="search" placeholder="例如 公平、昏识塔、104334" maxlength="80" disabled></label>
+      <label><span>星期</span><select id="day" disabled><option value="">全部日期</option></select></label>
+      <label><span>地区</span><select id="region" disabled><option value="">全部地区</option></select></label>
+      <label><span>用途</span><select id="purpose" disabled><option value="">全部用途</option></select></label>
+    </div>
+    <p id="result-status" role="status">正在加载离线图鉴…</p>
+    <section class="cards" id="results" aria-label="秘境查询结果"></section>
+    <noscript>启用 JavaScript 后可以查询与筛选素材。</noscript>
+  </main>
+  <footer><div class="shell" id="provenance">素材排期来自 GenshinAnalyzer 的离线图鉴。</div></footer>
+</body>
+</html>

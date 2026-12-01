@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "genshin-artifact-simulator"
-version = "0.1.5"
+version = "0.1.6"
 description = "Offline five-star artifact simulation and inventory"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -44,4 +44,4 @@ packages = [
     "go_damage/bridge.mjs",
     "go_damage/LICENSE-*.txt",
 ]
-"tools" = ["acceptance_ui.html"]
+"tools" = ["acceptance_ui.html", "material_calendar.html", "material_calendar.js"]
