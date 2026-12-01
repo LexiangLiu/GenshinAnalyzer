@@ -86,6 +86,28 @@ class AccountPlanPrototypeTests(unittest.TestCase):
         self.assertTrue(comparison["changed"])
         self.assertEqual(comparison["first"]["name"], "方案 A")
         self.assertEqual(comparison["second"]["name"], "方案 B")
+        self.assertEqual(comparison["material_differences"], [])
+
+    def test_material_comparison_preserves_unknown_gaps_and_canonicalizes_ids(self):
+        store = PlanStore(self.root / "comparison.sqlite3")
+        first = store.save({"comparison": {"cost": {"lines": [
+            {"resource_id": 202, "name": "摩拉", "count": 100, "remaining": 80},
+            {"resource_id": 104319, "name": "智识之冕", "count": 1, "remaining": None},
+            {"resource_id": 113048, "name": "旧素材", "count": 2, "remaining": 2},
+        ]}}})
+        second = store.save({"resources": {"lines": [
+            {"resource_id": "202", "name": "摩拉", "count": 130, "remaining": 40},
+            {"resource_id": "104319", "name": "智识之冕", "count": 1, "remaining": 0},
+            {"resource_id": 104334, "name": "新素材", "count": 3, "remaining": 3},
+        ]}})
+        rows = {row["name"]: row for row in store.compare(first, second)["material_differences"]}
+        self.assertEqual(set(rows), {"摩拉", "智识之冕", "旧素材", "新素材"})
+        self.assertEqual(rows["摩拉"]["count_change"], 30)
+        self.assertEqual(rows["摩拉"]["remaining_change"], -40)
+        self.assertTrue(rows["智识之冕"]["changed"])
+        self.assertIsNone(rows["智识之冕"]["remaining_change"])
+        self.assertEqual(rows["旧素材"]["remaining_change"], -2)
+        self.assertEqual(rows["新素材"]["first_remaining"], 0)
 
     def test_old_store_tables_are_migrated_in_place(self):
         db_path = self.root / "old.sqlite3"

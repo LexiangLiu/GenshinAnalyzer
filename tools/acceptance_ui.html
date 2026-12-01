@@ -76,6 +76,11 @@
     .material-inventory-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, 8rem); gap: .6rem; align-items: center; padding: .35rem 0; }
     .material-inventory-row small { display: block; color: var(--muted); }
     #resource-loop-results { overflow-wrap: anywhere; }
+    .material-comparison { overflow-x: auto; }
+    .material-comparison table { width: 100%; min-width: 22rem; border-collapse: collapse; }
+    .material-comparison th, .material-comparison td { text-align: left; padding: .45rem .35rem; border-bottom: 1px solid var(--line); }
+    .material-comparison thead { color: var(--muted); }
+    .material-comparison small { display: block; color: var(--muted); white-space: nowrap; }
     .field input:focus { border-color: #5da991; box-shadow: 0 0 0 3px rgba(89, 182, 152, .11); }
     .field-hint { color: #71818d; font-size: 11px; line-height: 1.45; }
     .button { border: 0; border-radius: 10px; padding: 11px 15px; color: #0c1715; background: var(--accent); font-weight: 750; transition: transform .15s, background .15s; }
@@ -690,6 +695,15 @@
       box.textContent = message;
       box.classList.toggle("visible", Boolean(message));
       box.classList.toggle("error", error);
+    }
+
+    function downloadText(content, filename, mimeType) {
+      const url = URL.createObjectURL(new Blob([content], {type: mimeType}));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     async function post(url, payload) {
@@ -2953,6 +2967,81 @@
       }
     });
 
+    function appendMaterialDifferences(container, differences) {
+      if (!differences?.length) return;
+      const title = document.createElement("h3");
+      title.textContent = "材料需求与缺口";
+      const actions = document.createElement("div");
+      actions.className = "button-row";
+      const filter = document.createElement("input");
+      filter.type = "checkbox";
+      filter.checked = true;
+      const label = document.createElement("label");
+      label.append(filter, " 只显示有变化的材料");
+      const download = document.createElement("button");
+      download.type = "button";
+      download.className = "button secondary";
+      download.textContent = "下载材料差异 CSV";
+      actions.append(label, download);
+      const scroller = document.createElement("div");
+      scroller.className = "material-comparison";
+      const table = document.createElement("table");
+      table.setAttribute("aria-label", "两套方案的材料差异");
+      const headers = table.createTHead().insertRow();
+      for (const heading of ["材料", "需求（A → B）", "缺口（A → B）"]) {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = heading;
+        headers.append(th);
+      }
+      const body = table.createTBody();
+      const empty = document.createElement("p");
+      empty.textContent = "材料需求和缺口均无变化。";
+      scroller.append(table);
+      container.append(title, actions, empty, scroller);
+      const filtered = () => filter.checked ? differences.filter((row) => row.changed) : differences;
+      const display = (value) => value == null ? "未登记" : number(value, 0);
+      const render = () => {
+        const items = filtered();
+        body.replaceChildren();
+        empty.hidden = Boolean(items.length);
+        scroller.hidden = !items.length;
+        download.disabled = !items.length;
+        for (const item of items) {
+          const row = body.insertRow();
+          const name = document.createElement("th");
+          name.scope = "row";
+          name.textContent = item.name;
+          row.append(name);
+          for (const [before, after, change] of [
+            [item.first_count, item.second_count, item.count_change],
+            [item.first_remaining, item.second_remaining, item.remaining_change]
+          ]) {
+            const cell = row.insertCell();
+            cell.textContent = `${display(before)} → ${display(after)}`;
+            const delta = document.createElement("small");
+            delta.textContent = change == null ? "变化未知" : `变化 ${signedNumber(change, 0)}`;
+            cell.append(delta);
+          }
+        }
+      };
+      const csvCell = (value) => {
+        if (value == null) return "";
+        if (typeof value === "number") return String(value);
+        const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+        return `"${text.replaceAll('"', '""')}"`;
+      };
+      filter.addEventListener("change", render);
+      download.addEventListener("click", () => {
+        const rows = [["材料 ID", "材料名称", "A 需求", "B 需求", "需求变化", "A 缺口", "B 缺口", "缺口变化"],
+          ...filtered().map((row) => [row.resource_id, row.name, row.first_count, row.second_count,
+            row.count_change, row.first_remaining, row.second_remaining, row.remaining_change])];
+        const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+        downloadText(`\ufeff${csv}\r\n`, "养成材料差异.csv", "text/csv;charset=utf-8");
+      });
+      render();
+    }
+
     byId("resource-compare-button").disabled = false;
     byId("resource-compare-button").addEventListener("click", async () => {
       const firstId = byId("resource-compare-first").value.trim();
@@ -2973,9 +3062,13 @@
           const card = document.createElement("div");
           card.className = "domain-card";
           const missing = (side.missing || []).length;
-          card.textContent = `${side.name}：可达性 ${side.feasibility}；预期收益 ${side.expected_benefit}；风险区间 ${side.risk?.interval || "unknown"}；缺失字段 ${missing}`;
+          const feasible = {blocked_unknown: "有未登记数据", requires_inventory_confirmation: "已计算库存缺口"};
+          const index = side === result.first ? "A" : "B";
+          const benefit = side.expected_benefit === "unknown" ? "未计算" : "已保存在方案中";
+          card.textContent = `${index} · ${side.name} · ${feasible[side.feasibility] || "可达性未知"} · 预期收益${benefit} · ${missing} 个字段待补齐`;
           content.append(card);
         }
+        appendMaterialDifferences(content, result.material_differences);
         content.classList.remove("hidden");
         setStatus("resource-loop-status", result.changed ? "两方案存在差异。" : "两方案计算输入一致。");
       } catch (error) {

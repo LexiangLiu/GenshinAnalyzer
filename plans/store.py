@@ -28,6 +28,33 @@ def _hash(value: Mapping[str, object]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _material_differences(first: Mapping[str, object], second: Mapping[str, object]) -> list[dict]:
+    before = {str(row["resource_id"]): row for row in (first.get("lines") or ())}
+    after = {str(row["resource_id"]): row for row in (second.get("lines") or ())}
+    empty = {"count": 0, "remaining": 0}
+    differences = []
+    for resource_id in sorted(before.keys() | after.keys()):
+        first_line = before.get(resource_id, empty)
+        second_line = after.get(resource_id, empty)
+        record = after.get(resource_id) or before[resource_id]
+        first_requirement = first_line["count"]
+        second_requirement = second_line["count"]
+        first_gap = first_line.get("remaining")
+        second_gap = second_line.get("remaining")
+        differences.append({
+            "resource_id": record["resource_id"],
+            "name": record["name"],
+            "first_count": first_requirement,
+            "second_count": second_requirement,
+            "count_change": second_requirement - first_requirement,
+            "first_remaining": first_gap,
+            "second_remaining": second_gap,
+            "remaining_change": second_gap - first_gap if first_gap is not None and second_gap is not None else None,
+            "changed": first_requirement != second_requirement or first_gap != second_gap,
+        })
+    return differences
+
+
 class PlanStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -128,10 +155,16 @@ class PlanStore:
     def compare(self, first_id: str, second_id: str) -> dict:
         first = self.get(first_id)
         second = self.get(second_id)
+        first_summary = self._summary(first)
+        second_summary = self._summary(second)
         return {
             "changed": first["input_hash"] != second["input_hash"],
             "first_hash": first["input_hash"],
             "second_hash": second["input_hash"],
-            "first": self._summary(first),
-            "second": self._summary(second),
+            "first": first_summary,
+            "second": second_summary,
+            "material_differences": _material_differences(
+                first["data"].get("resources") or first_summary["cost"] or {},
+                second["data"].get("resources") or second_summary["cost"] or {},
+            ),
         }
