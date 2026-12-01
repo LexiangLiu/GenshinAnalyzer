@@ -1397,6 +1397,10 @@ class AcceptanceService:
                 "goal_id": plan["goal_id"],
             }
 
+    def list_plan_material_sources(self, plan_id: str) -> dict[str, Any]:
+        with self._lock:
+            return self._planning.plan_material_sources(plan_id)
+
     def compare_resource_plans(self, payload: object) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("请求内容必须是 JSON 对象")
@@ -2265,16 +2269,19 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
         if route == "/api/account-snapshots":
             self._send_json(200, self.server.service.list_account_snapshots())
             return
-        if route == "/api/resource-plan":
+        if route in ("/api/resource-plan", "/api/resource-plan/materials"):
             try:
                 ids = parse_qs(parsed.query, max_num_fields=1).get("plan_id", [])
                 if len(ids) != 1:
                     raise ValueError("请提供一个有效的 plan_id")
-                plan = self.server.service.get_resource_plan(ids[0])
+                if route.endswith("/materials"):
+                    result = self.server.service.list_plan_material_sources(ids[0])
+                else:
+                    result = self.server.service.get_resource_plan(ids[0])
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
             else:
-                self._send_json(200, plan)
+                self._send_json(200, result)
             return
         if route == "/api/coverage":
             from damage.character_models import catalog_coverage_audit

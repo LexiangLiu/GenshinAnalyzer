@@ -10,10 +10,12 @@ from contextlib import contextmanager
 from account.models import AccountSnapshot, CharacterState
 from account.store import AccountStore
 from account.importer import import_account_snapshot
+from data.references import game_data_info
 from goals.models import AccountGoal
 from goals.store import GoalStore
 from planning_v2.service import GROWTH_PLAN_CALCULATION_VERSION, calculate_growth_plan
 from plans.store import PlanStore
+from resources.sources import WEEKDAYS, material_source
 from .backup import PersistenceBackup
 
 
@@ -294,6 +296,19 @@ class PlanningService:
 
     def list_plans(self) -> list[dict]:
         return self.plans.list()
+
+    def plan_material_sources(self, plan_id: str) -> dict:
+        plan = self.plans.get(plan_id)
+        lines = plan["data"].get("resources", {}).get("lines", ())
+        return {
+            "schema_version": 1,
+            "game_version": game_data_info()["game_version"],
+            "weekdays": list(WEEKDAYS),
+            "materials": [
+                {**line, "acquisition": material_source(line["resource_id"])}
+                for line in lines
+            ],
+        }
 
     def export_snapshot(self, snapshot_id: str) -> dict:
         return self.accounts.export(snapshot_id)

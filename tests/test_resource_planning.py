@@ -12,6 +12,7 @@ from activities import ActivityRule, evaluate_activity_rules
 from applications import PlanningService, PersistenceBackup
 from goals import AccountGoal, BuildGoal, CharacterGoal
 from planning_v2 import calculate_growth_plan
+from resources.sources import material_source
 from damage.character_models import catalog_coverage_audit
 from data.provenance import provenance_snapshot
 from tools.benchmark_growth import benchmark
@@ -164,6 +165,25 @@ class ResourcePlanningTests(unittest.TestCase):
         self.assertEqual(saved["account_snapshot_id"], snapshot_id)
         self.assertEqual(saved["goal_id"], goal_id)
         self.assertIn("resources", saved["data"])
+        sources = service.plan_material_sources(plan_id)
+        self.assertEqual(len(sources["materials"]), len(saved["data"]["resources"]["lines"]))
+        mora = next(line for line in sources["materials"] if line["resource_id"] == 202)
+        self.assertEqual(mora["remaining"], mora["count"] - 10000)
+        self.assertIn("激活藏金之花奖励", mora["acquisition"]["hints"])
+        self.assertIsNone(mora["acquisition"]["schedule"])
+
+    def test_material_schedule_requires_matching_domain_rewards_and_days(self):
+        expected = material_source("104334")
+        self.assertEqual(expected["schedule"]["entrance"], "昏识塔")
+        self.assertEqual(expected["schedule"]["days"], ["周二", "周五", "周日"])
+        self.assertEqual(expected["hints"], [])
+
+        with patch("resources.sources.get_game_record", side_effect=[
+            {"id": 104334, "name": "素材", "dropDomainId": 4443, "daysOfWeek": ["周二"]},
+            {"id": 4443, "name": "秘境", "daysOfWeek": ["周二"], "rewardPreview": [{"id": 100}]},
+        ]):
+            self.assertIsNone(material_source(104334)["schedule"])
+        self.assertIsNone(material_source("unknown-material"))
 
     def test_constellation_gap_is_unknown(self):
         goal = AccountGoal(

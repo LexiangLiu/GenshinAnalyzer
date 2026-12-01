@@ -71,6 +71,8 @@
     #resource-overrides { margin-top: 14px; }
     #resource-role-targets fieldset { min-width: 0; margin: 10px 0; }
     #resource-role-targets .advanced { margin-top: 0; padding-top: 0; border: 0; }
+    .material-source-list p { margin: 4px 0; }
+    .material-source-controls { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-top: 10px; }
     #resource-loop-results { overflow-wrap: anywhere; }
     .field input:focus { border-color: #5da991; box-shadow: 0 0 0 3px rgba(89, 182, 152, .11); }
     .field-hint { color: #71818d; font-size: 11px; line-height: 1.45; }
@@ -2422,6 +2424,83 @@
       });
     }
 
+    function appendPlanMaterialSources(content, planId) {
+      const details = document.createElement("details");
+      details.className = "domain-card";
+      const title = document.createElement("summary");
+      title.textContent = "材料来源和秘境开放日";
+      const body = document.createElement("div");
+      body.setAttribute("aria-live", "polite");
+      details.append(title, body);
+      content.append(details);
+      let loaded = false;
+      let loading = false;
+      details.addEventListener("toggle", async () => {
+        if (!details.open || loaded || loading) return;
+        loading = true;
+        body.textContent = "正在读取离线图鉴…";
+        try {
+          const data = await get(`/api/resource-plan/materials?${new URLSearchParams({plan_id: planId})}`);
+          if (!details.isConnected) return;
+          const version = document.createElement("p");
+          version.className = "expectation-note";
+          version.textContent = `离线图鉴 ${data.game_version}`;
+          const controls = document.createElement("div");
+          controls.className = "field-grid material-source-controls";
+          const dayLabel = document.createElement("label");
+          dayLabel.className = "field";
+          dayLabel.textContent = "秘境开放日";
+          const day = document.createElement("select");
+          day.add(new Option("全部来源", ""));
+          data.weekdays.forEach((value) => day.add(new Option(value, value)));
+          dayLabel.append(day);
+          const shortageLabel = document.createElement("label");
+          const shortage = document.createElement("input");
+          shortage.type = "checkbox";
+          shortage.checked = true;
+          shortageLabel.append(shortage, " 只看缺口与未登记");
+          controls.append(dayLabel, shortageLabel);
+          const entries = document.createElement("div");
+          entries.className = "material-source-list";
+          const render = () => {
+            const rows = data.materials.filter((row) => (!shortage.checked || row.remaining !== 0)
+              && (!day.value || row.acquisition?.schedule?.days.includes(day.value)));
+            entries.replaceChildren();
+            for (const row of rows) {
+              const item = document.createElement("div");
+              item.className = "resource-line";
+              const label = document.createElement("strong");
+              const remaining = row.remaining == null ? "库存未登记" : `缺口 ${number(row.remaining, 0)}`;
+              label.textContent = `${row.name} · ${remaining}`;
+              item.append(label);
+              const schedule = row.acquisition?.schedule;
+              const hints = row.acquisition?.hints || [];
+              if (schedule) {
+                const source = document.createElement("p");
+                source.textContent = [schedule.region, schedule.entrance, schedule.stage, schedule.days.join("、")].filter(Boolean).join(" · ");
+                item.append(source);
+              }
+              if (hints.length || !schedule) {
+                const source = document.createElement("p");
+                source.textContent = hints.join("；") || "图鉴缺少可显示的获取信息。";
+                item.append(source);
+              }
+              entries.append(item);
+            }
+            if (!rows.length) entries.textContent = "当前筛选没有材料。";
+          };
+          controls.addEventListener("change", render);
+          body.replaceChildren(version, controls, entries);
+          render();
+          loaded = true;
+        } catch (error) {
+          body.textContent = `${error.message} 可以收起后重新展开。`;
+        } finally {
+          loading = false;
+        }
+      });
+    }
+
     function renderResourcePlan(result) {
       const plan = result.plan;
       const data = plan.data || {};
@@ -2471,6 +2550,7 @@
         content.append(detail);
       }
       appendResourceActionCosts(content, data);
+      if (result.plan_id && resources.lines?.length) appendPlanMaterialSources(content, result.plan_id);
       (resources.unknown || []).forEach((item) => {
         const card = document.createElement("div");
         card.className = "domain-card";
