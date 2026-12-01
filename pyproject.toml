@@ -4,13 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "genshin-artifact-simulator"
-version = "0.1.0"
+version = "0.1.1"
 description = "Offline five-star artifact simulation and inventory"
 readme = "README.md"
 requires-python = ">=3.10"
 
 [project.scripts]
 artifact-sim = "artifact_sim.__main__:main"
+genshin-analyzer = "tools.acceptance_ui:main"
 
 [tool.setuptools]
 packages = [
@@ -28,6 +29,7 @@ packages = [
     "planning_v2",
     "plans",
     "resources",
+    "tools",
 ]
 
 [tool.setuptools.package-data]
@@ -42,3 +44,4 @@ packages = [
     "go_damage/bridge.mjs",
     "go_damage/LICENSE-*.txt",
 ]
+"tools" = ["acceptance_ui.html"]

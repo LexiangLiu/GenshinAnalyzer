@@ -2,6 +2,17 @@
 
 Python 3.10 或更新版本。运行只需要 Python 标准库。以下命令从本目录执行。
 
+## 安装发布版
+
+从 [GitHub Releases](https://github.com/LexiangLiu/GenshinAnalyzer/releases/latest) 下载 `.whl`，在终端用实际文件名替换下面的路径：
+
+```powershell
+python -m pip install .\genshin_artifact_simulator-版本号-py3-none-any.whl
+genshin-analyzer
+```
+
+从源码目录开发时可用 `python -m pip install .`。安装同时提供 `artifact-sim` 命令。Web 界面在本机浏览器打开，账号数据保存在本地。运行需要 Genshin Optimizer 伤害桥的功能时，另需在 `PATH` 上提供 Node.js 24 或更新版本。
+
 ## 模块和调用入口
 
 `artifact_sim/` 仅保留圣遗物模拟器公开 API 门面与命令行入口。其他可独立复用的功能按职责拆分为仓库根目录下的平级模块：
@@ -17,7 +28,7 @@ Python 3.10 或更新版本。运行只需要 Python 标准库。以下命令从
 
 原 `artifact_sim` 顶层子模块导入路径继续作为兼容入口；新代码可直接从上表中的职责包导入。
 
-掉落、强化、评分和配装计算可以直接从 Python 调用，无需启动服务或打开数据库。推荐的公开入口是 `artifact_sim` 包。其他项目可以在自己的环境中运行 `python -m pip install D:\Projects\Genshin\ArtifactSimulator` 安装，也可以调用安装后的 `artifact-sim` 命令。
+掉落、强化、评分和配装计算可以直接从 Python 调用，无需启动服务或打开数据库。推荐的公开入口是 `artifact_sim` 包，也可以调用安装后的 `artifact-sim` 命令。
 
 ## 实验效果验收界面
 

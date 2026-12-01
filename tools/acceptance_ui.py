@@ -1834,7 +1834,8 @@ class AcceptanceService:
         account_dir = self._root / run_id
         command = [
             sys.executable,
-            str(ROOT / "tools" / "simulate_account.py"),
+            "-m",
+            "tools.simulate_account",
             "--seed",
             str(config["seed"]),
             "--characters",
