@@ -76,7 +76,10 @@
     .material-source-controls { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-top: 10px; }
     .material-inventory-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, 8rem); gap: .6rem; align-items: center; padding: .35rem 0; }
     .material-inventory-row small { display: block; color: var(--muted); }
-    #resource-loop-results { overflow-wrap: anywhere; }
+    #resource-loop-results, #resource-saved-list { overflow-wrap: anywhere; }
+    #resource-plan-library { margin-top: 14px; }
+    #resource-saved-list { display: grid; gap: 8px; margin-top: 10px; }
+    #resource-saved-list .button-row { margin-top: 8px; }
     .material-comparison { overflow-x: auto; }
     .material-comparison table { width: 100%; min-width: 22rem; border-collapse: collapse; }
     .material-comparison th, .material-comparison td { text-align: left; padding: .45rem .35rem; border-bottom: 1px solid var(--line); }
@@ -538,14 +541,22 @@
           <div class="button-row">
             <button id="resource-update-button" class="button" type="button" disabled>记录进度或重算</button>
             <button id="resource-inventory-button" class="button secondary" type="button" disabled>登记材料库存</button>
-            <button id="resource-list-button" class="button" type="button">列出保存方案</button>
+            <button id="resource-list-button" class="button secondary" type="button">查看保存方案</button>
           </div>
-          <div class="advanced">
-            <label class="field">比较方案 A ID
-              <input id="resource-compare-first" type="text" maxlength="80">
+          <details id="resource-plan-library" class="domain-card">
+            <summary>方案库</summary>
+            <label class="field">按方案名称搜索
+              <input id="resource-plan-search" type="search" maxlength="80">
             </label>
-            <label class="field">比较方案 B ID
-              <input id="resource-compare-second" type="text" maxlength="80">
+            <p id="resource-library-count" class="expectation-note" role="status"></p>
+            <div id="resource-saved-list"></div>
+          </details>
+          <div class="advanced">
+            <label class="field">比较方案 A
+              <select id="resource-compare-first"><option value="">选择方案</option></select>
+            </label>
+            <label class="field">比较方案 B
+              <select id="resource-compare-second"><option value="">选择方案</option></select>
             </label>
           </div>
           <div class="button-row"><button id="resource-compare-button" class="button" type="button" disabled>比较两套方案</button></div>
@@ -2627,8 +2638,14 @@
     }
 
     let resourceProgress = null;
+    let savedPlans = new Map();
+    let savedPlanRequest = 0;
 
     function activateResourcePlan(result) {
+      if (result.plan?.id) {
+        savedPlans.set(result.plan.id, result.plan);
+        updateSavedPlanControls();
+      }
       renderResourcePlan(result);
       state.resourcePlan = {
         snapshot_id: result.snapshot_id,
@@ -2657,6 +2674,7 @@
       activateResourcePlan({...result, snapshot_id: snapshotId, goal_id: previous.goal_id});
       byId("resource-compare-first").value = previous.plan_id;
       byId("resource-compare-second").value = result.plan_id === previous.plan_id ? "" : result.plan_id;
+      updatePlanCompareButton();
       if (changed) void refreshSnapshots(snapshotId);
     }
 
@@ -2732,6 +2750,7 @@
         activateResourcePlan(result);
         byId("resource-compare-first").value = result.plan_id;
         byId("resource-compare-second").value = "";
+        updatePlanCompareButton();
         setStatus("resource-plan-status", `方案已保存（${result.plan_id}）。`);
       } catch (error) {
         setStatus("resource-plan-status", error.message, true);
@@ -2949,45 +2968,122 @@
       }
     });
 
-    byId("resource-list-button").addEventListener("click", async () => {
-      setStatus("resource-loop-status", "正在读取保存的养成方案…");
+    function orderedSavedPlans() {
+      const plans = [...savedPlans.values()];
+      return plans.sort((left, right) => right.created_at.localeCompare(left.created_at));
+    }
+
+    function updatePlanCompareButton() {
+      const first = byId("resource-compare-first").value;
+      const second = byId("resource-compare-second").value;
+      byId("resource-compare-button").disabled = !first || !second || first === second;
+    }
+
+    function updateSavedPlanControls() {
+      const plans = orderedSavedPlans();
+      for (const field of ["first", "second"]) {
+        const select = byId("resource-compare-" + field);
+        const previous = select.value;
+        const labels = new Map();
+        for (const plan of plans) {
+          const label = plan.name + " · " + plan.created_at;
+          labels.set(label, (labels.get(label) || 0) + 1);
+        }
+        select.replaceChildren(new Option("选择方案", ""), ...plans.map((plan) => {
+          const label = plan.name + " · " + plan.created_at;
+          return new Option(labels.get(label) > 1 ? label + " · " + plan.id.slice(0, 8) : label, plan.id);
+        }));
+        select.value = savedPlans.has(previous) ? previous : "";
+      }
+      updatePlanCompareButton();
+      renderSavedPlanLibrary();
+    }
+
+    async function openSavedPlan(plan, button) {
+      button.disabled = true;
       try {
-        const result = await get("/api/resource-plans");
-        const content = byId("resource-loop-results");
-        content.replaceChildren();
-        (result.plans || []).forEach((plan) => {
-          const card = document.createElement("div");
-          card.className = "domain-card";
-          const open = document.createElement("button");
-          open.type = "button";
-          open.className = "button secondary";
-          open.textContent = `打开 ${plan.name}`;
-          const detail = document.createElement("p");
-          detail.textContent = `${plan.created_at} · ${plan.id}`;
-          open.addEventListener("click", async () => {
-            open.disabled = true;
-            try {
-              const result = await get(`/api/resource-plan?${new URLSearchParams({plan_id: plan.id})}`);
-              activateResourcePlan(result);
-              const first = byId("resource-compare-first");
-              if (!first.value) first.value = result.plan_id;
-              else if (first.value !== result.plan_id) byId("resource-compare-second").value = result.plan_id;
-              setStatus("resource-plan-status", `已打开方案 ${result.plan_id}。`);
-            } catch (error) {
-              setStatus("resource-loop-status", error.message, true);
-            } finally {
-              open.disabled = false;
-            }
-          });
-          card.append(open, detail);
-          content.append(card);
-        });
-        content.classList.toggle("hidden", !(result.plans || []).length);
-        setStatus("resource-loop-status", `共列出 ${(result.plans || []).length} 个方案。`);
+        const result = await get("/api/resource-plan?" + new URLSearchParams({plan_id: plan.id}));
+        activateResourcePlan(result);
+        const first = byId("resource-compare-first");
+        const second = byId("resource-compare-second");
+        if (!first.value) first.value = result.plan_id;
+        else if (!second.value && first.value !== result.plan_id) second.value = result.plan_id;
+        updatePlanCompareButton();
+        setStatus("resource-plan-status", "已打开《" + plan.name + "》。");
       } catch (error) {
         setStatus("resource-loop-status", error.message, true);
+      } finally {
+        button.disabled = false;
       }
+    }
+
+    function renderSavedPlanLibrary() {
+      const plans = orderedSavedPlans();
+      const query = byId("resource-plan-search").value.trim().toLocaleLowerCase();
+      const matches = plans.filter((plan) => plan.name.toLocaleLowerCase().includes(query));
+      byId("resource-library-count").textContent = plans.length
+        ? "显示 " + matches.length + " / " + plans.length + " 份方案"
+        : "还没有保存的方案。";
+      const content = byId("resource-saved-list");
+      content.replaceChildren();
+      for (const plan of matches) {
+        const card = document.createElement("div");
+        card.className = "domain-card";
+        const name = document.createElement("strong");
+        name.textContent = plan.name;
+        const detail = document.createElement("div");
+        detail.className = "expectation-note";
+        detail.textContent = plan.created_at + " · " + plan.id.slice(0, 8);
+        const actions = document.createElement("div");
+        actions.className = "button-row";
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "button secondary";
+        open.textContent = "打开 " + plan.name;
+        open.addEventListener("click", () => openSavedPlan(plan, open));
+        actions.append(open);
+        for (const [side, field] of [["A", "first"], ["B", "second"]]) {
+          const use = document.createElement("button");
+          use.type = "button";
+          use.className = "button secondary";
+          use.textContent = "设为 " + side;
+          use.setAttribute("aria-label", "将" + plan.name + "设为方案 " + side);
+          use.addEventListener("click", () => {
+            byId("resource-compare-" + field).value = plan.id;
+            updatePlanCompareButton();
+          });
+          actions.append(use);
+        }
+        card.append(name, detail, actions);
+        content.append(card);
+      }
+    }
+
+    async function refreshSavedPlans() {
+      const request = ++savedPlanRequest;
+      const known = new Set(savedPlans.keys());
+      try {
+        const result = await get("/api/resource-plans");
+        if (request !== savedPlanRequest) return;
+        const plans = new Map((result.plans || []).map((plan) => [plan.id, plan]));
+        for (const [id, plan] of savedPlans) {
+          if (!known.has(id)) plans.set(id, plan);
+        }
+        savedPlans = plans;
+        updateSavedPlanControls();
+      } catch (error) {
+        if (request === savedPlanRequest) byId("resource-library-count").textContent = error.message;
+      }
+    }
+
+    byId("resource-list-button").addEventListener("click", () => {
+      byId("resource-plan-library").open = true;
+      void refreshSavedPlans();
     });
+    byId("resource-plan-search").addEventListener("input", renderSavedPlanLibrary);
+    for (const field of ["first", "second"]) {
+      byId("resource-compare-" + field).addEventListener("change", updatePlanCompareButton);
+    }
 
     function appendMaterialDifferences(container, differences) {
       if (!differences?.length) return;
@@ -3064,12 +3160,11 @@
       render();
     }
 
-    byId("resource-compare-button").disabled = false;
     byId("resource-compare-button").addEventListener("click", async () => {
       const firstId = byId("resource-compare-first").value.trim();
       const secondId = byId("resource-compare-second").value.trim();
-      if (!firstId || !secondId) {
-        setStatus("resource-loop-status", "请填写两个方案 ID。", true);
+      if (!firstId || !secondId || firstId === secondId) {
+        setStatus("resource-loop-status", "请选择两份不同的方案。", true);
         return;
       }
       setStatus("resource-loop-status", "正在比较成本、收益、风险、缺失与可达性…");
@@ -3157,8 +3252,9 @@
         byId("resource-update-button").disabled = true;
         byId("resource-inventory-button").disabled = true;
         byId("decision-query-button").disabled = true;
-        byId("resource-compare-first").value = "";
-        byId("resource-compare-second").value = "";
+        savedPlans = new Map();
+        updateSavedPlanControls();
+        void refreshSavedPlans();
         byId("resource-plan-results").classList.add("hidden");
         byId("resource-loop-results").classList.add("hidden");
         byId("decision-query-results").classList.add("hidden");
@@ -3470,6 +3566,7 @@
       }
     });
     refreshSnapshots();
+    void refreshSavedPlans();
   </script>
 </body>
 </html>
