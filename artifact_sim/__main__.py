@@ -12,6 +12,7 @@ from . import (
     Artifact, Inventory, LoadoutPiece, PartyMember, Simulator, analyze_farming, auto_main_stats,
     catalog, characters, get_damage_model, loadout, optimize_party, plan_party, plan_single_character,
 )
+from account.importer import import_account_snapshot
 from core.roll_probability import expected_full_level_substats
 from damage.character_models import (
     catalog_available,
@@ -24,6 +25,8 @@ from damage.damage_models import available_models, create_weighted_damage_model
 from data.game_data import SETS, character_profile, lookup
 from inventory.legacy import legacy_backup
 from data.references import game_data_info, get_character_profile, get_game_record, get_game_stats, list_game_records
+from goals.models import AccountGoal
+from planning_v2 import calculate_growth_plan
 
 
 def _read_artifact(path: str) -> Artifact:
@@ -342,6 +345,16 @@ def _load_json_object(path: str, label: str) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"{label}必须是 JSON 对象")
     return value
+
+
+def _growth_command(args):
+    if args.snapshot == args.goal == "-":
+        raise ValueError("账号快照和养成目标只能选一个从标准输入读取")
+    snapshot = import_account_snapshot(_load_json_object(args.snapshot, "账号快照"))
+    goal = AccountGoal.from_dict(_load_json_object(args.goal, "养成目标"))
+    if not goal.characters:
+        raise ValueError("养成目标需要至少一个角色")
+    return calculate_growth_plan(goal, snapshot)
 
 
 def _party_pieces(config: dict, db: Path) -> list[LoadoutPiece]:
@@ -753,6 +766,9 @@ def main() -> None:
     farming.add_argument("--profile", help="从库存读取此角色或自定义配装的已装备圣遗物")
     farming.add_argument("--db", type=Path, default=Path("artifacts.sqlite3"))
     _plan_parser(commands)
+    growth = commands.add_parser("growth", help="从本地账号快照与目标离线核算养成材料")
+    growth.add_argument("--snapshot", required=True, help="账号快照 JSON 路径，或 - 读取标准输入")
+    growth.add_argument("--goal", required=True, help="养成目标 JSON 路径，或 - 读取标准输入")
 
     args = parser.parse_args()
     try:
@@ -790,6 +806,8 @@ def main() -> None:
             data = _farming_command(args)
         elif args.command == "plan":
             data = _plan_command(args)
+        elif args.command == "growth":
+            data = _growth_command(args)
         else:
             artifact = _read_artifact(args.file)
             if args.command == "enhance":

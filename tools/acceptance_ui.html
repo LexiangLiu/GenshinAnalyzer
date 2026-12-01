@@ -2546,6 +2546,15 @@
       title.textContent = plan.name;
       content.append(title);
       if (data.goal?.characters?.length) {
+        const exportGoal = document.createElement("button");
+        exportGoal.type = "button";
+        exportGoal.className = "button secondary";
+        exportGoal.textContent = "下载方案目标 JSON";
+        exportGoal.addEventListener("click", () => {
+          const filename = `genshin-goal-${plan.id.slice(0, 8)}.json`;
+          downloadText(`${JSON.stringify(data.goal, null, 2)}\n`, filename, "application/json;charset=utf-8");
+        });
+        content.append(exportGoal);
         const details = document.createElement("details");
         details.className = "domain-card";
         const summary = document.createElement("summary");

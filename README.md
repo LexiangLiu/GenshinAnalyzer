@@ -75,6 +75,14 @@ python -m tools.acceptance_ui --state-dir C:\path\to\genshin-analyzer-state
 
 比较两套方案时可逐项查看总需求和库存缺口的变化，并下载当前筛选结果的 CSV。缺口只在两侧都有数值时计算差值，CSV 中的未知缺口留空。
 
+已保存的方案可从结果中「下载方案目标 JSON」。把它和同一账号的快照交给 `artifact-sim growth`，可离线复算材料需求、库存缺口及分项行动。
+
+```powershell
+artifact-sim --output .\growth-result.json growth --snapshot .\genshin-account.json --goal .\genshin-goal.json
+```
+
+将路径替换为实际下载的文件名。省略 `--output` 时结果写到标准输出，也可以用 `-` 从标准输入读取快照或目标其中之一。计算使用输入文件和离线图鉴，运行时不写入账号数据库。
+
 快照接受 `manual`、`legacy_import`，也可以导入本项目导出的模拟账号。`inventory.items` 可写成 `[{"id": 202, "count": 250000}]`，其中 `202` 是摩拉的资源 ID。未登记的资源默认显示「未登记」。只有显式设置 `inventory.complete: true` 时，才将未列出的材料视为零库存。角色停在武器突破等级节点时，可用 `weapon_ascension` 登记当前突破阶段，范围为 0 至 6。
 
 活动配置只接受带 `source_ref`、有效期、置信度和验证状态的结构化输入，过期或未验证规则不计入收益。

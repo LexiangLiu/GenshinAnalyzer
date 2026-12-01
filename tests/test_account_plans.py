@@ -1,7 +1,11 @@
+import json
+import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
-import sqlite3
 
 from account import AccountSnapshot, AccountStore, CharacterState
 from goals import AccountGoal, BuildGoal, CharacterGoal, GoalStore
@@ -108,6 +112,27 @@ class AccountPlanPrototypeTests(unittest.TestCase):
         self.assertIsNone(rows["智识之冕"]["remaining_change"])
         self.assertEqual(rows["旧素材"]["remaining_change"], -2)
         self.assertEqual(rows["新素材"]["first_remaining"], 0)
+
+    def test_growth_cli_calculates_an_exported_snapshot_without_writing_state(self):
+        snapshot = replace(self.snapshot, characters=[replace(self.character, level=80, ascension=5)],
+                           inventory={"complete": False, "items": [{"id": 202, "count": 123}]})
+        goal = AccountGoal(name="离线核算", characters=[CharacterGoal(character_id="Neuvillette", target_level=90)])
+        snapshot_path = self.root / "account.json"
+        snapshot_path.write_text(json.dumps({"export_format": "genshin-analyzer-account", "snapshot": snapshot.to_dict()}),
+                                 encoding="utf-8-sig")
+        output = self.root / "result.json"
+        repo = Path(__file__).resolve().parents[1]
+        subprocess.run(
+            [sys.executable, "-m", "artifact_sim", "--output", str(output), "growth",
+             "--snapshot", str(snapshot_path), "--goal", "-"],
+            cwd=repo, input=json.dumps(goal.to_dict()), encoding="utf-8", capture_output=True, check=True,
+        )
+        result = json.loads(output.read_text(encoding="utf-8"))
+        lines = result["resources"]["lines"]
+        mora = next(line for line in lines if line["resource_id"] == 202)
+        self.assertEqual(mora["remaining"], mora["count"] - 123)
+        self.assertTrue(any(line["remaining"] is None for line in lines))
+        self.assertEqual({path.name for path in self.root.iterdir()}, {"account.json", "result.json"})
 
     def test_old_store_tables_are_migrated_in_place(self):
         db_path = self.root / "old.sqlite3"
