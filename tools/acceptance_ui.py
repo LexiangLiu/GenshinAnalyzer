@@ -1307,6 +1307,18 @@ class AcceptanceService:
             raise ValueError("snapshot_id 必须是有效字符串")
         return self._planning.export_snapshot(snapshot_id)
 
+    def export_account_snapshot_batch(self, payload: object) -> dict[str, Any]:
+        ids = payload.get("snapshot_ids") if isinstance(payload, dict) else None
+        if not isinstance(ids, list) or not ids or any(not isinstance(item, str) or not item for item in ids):
+            raise ValueError("请至少选择一份有效的快照")
+        if len(ids) != len(set(ids)):
+            raise ValueError("批量下载包含重复的快照")
+        bundle = {"schema_version": 1, "snapshots": [self._planning.export_snapshot(item) for item in ids]}
+        encoded = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(encoded) + 1 > SNAPSHOT_IMPORT_LIMIT:
+            raise ValueError("打包后的文件超过 2 MiB，请分批下载")
+        return bundle
+
     def import_persisted_account_snapshot(self, payload: object) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("请求内容必须是 JSON 对象")
@@ -2391,6 +2403,7 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
             "/api/account-import-batch": self.server.service.import_account_snapshot_batch,
             "/api/account-import-batch/save": self.server.service.save_account_snapshot_batch,
             "/api/account-export": self.server.service.export_account_snapshot,
+            "/api/account-export-batch": self.server.service.export_account_snapshot_batch,
             "/api/account-snapshot-import": self.server.service.import_persisted_account_snapshot,
             "/api/persistence/backup": self.server.service.persistence_backup,
             "/api/persistence/restore": self.server.service.persistence_restore,

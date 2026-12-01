@@ -77,7 +77,8 @@
     .material-inventory-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, 8rem); gap: .6rem; align-items: center; padding: .35rem 0; }
     .material-inventory-row small { display: block; color: var(--muted); }
     #resource-loop-results, #resource-saved-list { overflow-wrap: anywhere; }
-    #resource-plan-library { margin-top: 14px; }
+    #resource-plan-library, #account-snapshot-bundle { margin-top: 14px; }
+    #account-bundle-items { display: grid; gap: 6px; max-height: 15rem; overflow-y: auto; margin-top: 8px; }
     #resource-saved-list { display: grid; gap: 8px; margin-top: 10px; }
     #resource-saved-list .button-row { margin-top: 8px; flex-wrap: wrap; }
     .material-comparison { overflow-x: auto; }
@@ -515,6 +516,12 @@
             <button id="account-refresh-button" class="button secondary" type="button">刷新快照列表</button>
             <button id="account-export-button" class="button secondary" type="button" disabled>下载所选快照 JSON</button>
           </div>
+          <details id="account-snapshot-bundle" class="domain-card">
+            <summary>批量下载快照</summary>
+            <div id="account-bundle-items"></div>
+            <div class="button-row"><button id="account-bundle-download" class="button secondary" type="button" disabled>下载快照包</button></div>
+            <div id="account-bundle-status" class="status" role="status"></div>
+          </details>
           <div id="resource-source-status" class="status" role="status"></div>
           <fieldset id="resource-snapshot-roster" class="hidden">
             <legend>要养成的角色</legend>
@@ -1087,12 +1094,64 @@
       }
     }
 
+    const bundleItems = byId("account-bundle-items");
+    const bundleButton = byId("account-bundle-download");
+    let bundlePending = false;
+
+    function selectedBundleIds() {
+      return [...bundleItems.querySelectorAll("input:checked")].map((input) => input.value);
+    }
+
+    function updateBundleButton() {
+      const count = selectedBundleIds().length;
+      bundleButton.disabled = bundlePending || count === 0;
+      bundleButton.textContent = count ? "打包下载 " + count + " 份快照" : "下载快照包";
+    }
+
+    function renderSnapshotBundle(snapshots) {
+      const selected = new Set(selectedBundleIds());
+      const options = snapshots.map((snapshot) => {
+        const label = document.createElement("label");
+        label.className = "roster-main snapshot-character";
+        const choice = document.createElement("input");
+        choice.type = "checkbox";
+        choice.value = snapshot.id;
+        choice.checked = selected.has(snapshot.id);
+        const text = document.createElement("span");
+        text.textContent = snapshot.name + " · " + snapshot.updated_at + " · " + snapshot.id.slice(0, 8);
+        label.append(choice, text);
+        return label;
+      });
+      bundleItems.replaceChildren(...options);
+      if (!options.length) bundleItems.textContent = "还没有可下载的快照。";
+      updateBundleButton();
+    }
+
+    bundleItems.addEventListener("change", updateBundleButton);
+    bundleButton.addEventListener("click", async () => {
+      const ids = selectedBundleIds();
+      if (!ids.length || bundlePending) return;
+      bundlePending = true;
+      updateBundleButton();
+      try {
+        const bundle = await post("/api/account-export-batch", {snapshot_ids: ids});
+        downloadText(JSON.stringify(bundle) + "\n", "genshin-account-bundle.json", "application/json;charset=utf-8");
+        setStatus("account-bundle-status", "已下载 " + bundle.snapshots.length + " 份快照，可在导入区重新打开。");
+      } catch (error) {
+        setStatus("account-bundle-status", error.message, true);
+      } finally {
+        bundlePending = false;
+        updateBundleButton();
+      }
+    });
+
     async function refreshSnapshots(preferredId = null) {
       const source = byId("resource-source");
       const button = byId("account-refresh-button");
       button.disabled = true;
       try {
         const result = await get("/api/account-snapshots");
+        renderSnapshotBundle(result.snapshots);
         const previous = source.value;
         [...source.options].slice(2).forEach((option) => option.remove());
         result.snapshots.forEach((snapshot) => {

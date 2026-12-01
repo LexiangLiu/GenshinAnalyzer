@@ -282,6 +282,35 @@ class ValidateGenerationTests(unittest.TestCase):
             finally:
                 service.close()
 
+    def test_snapshot_bundle_roundtrips_history_from_one_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = AcceptanceService(directory)
+            try:
+                source = {"kind": "manual", "external_id": "same-player"}
+                first = service.import_account_snapshot({
+                    "name": "较早记录", "source": source, "characters": [],
+                    "inventory": {"items": [{"id": 202, "count": 10}]},
+                })["snapshot_id"]
+                second = service.import_account_snapshot({
+                    "name": "较新记录", "source": source, "characters": [],
+                    "inventory": {"items": [{"id": 202, "count": 25}]},
+                })["snapshot_id"]
+                with self.assertRaisesRegex(ValueError, "重复"):
+                    service.export_account_snapshot_batch({"snapshot_ids": [first, first]})
+                bundle = service.export_account_snapshot_batch({"snapshot_ids": [first, second]})
+                self.assertEqual([item["metadata"]["name"] for item in bundle["snapshots"]], ["较早记录", "较新记录"])
+                checked = service.import_account_snapshot_batch(bundle)
+                self.assertEqual(checked["counts"]["accepted"], 2)
+                self.assertEqual(
+                    [row["snapshot"]["inventory"]["items"][0]["count"] for row in checked["accepted"]],
+                    [10, 25],
+                )
+                with patch("tools.acceptance_ui.SNAPSHOT_IMPORT_LIMIT", 32):
+                    with self.assertRaisesRegex(ValueError, "分批下载"):
+                        service.export_account_snapshot_batch({"snapshot_ids": [first, second]})
+            finally:
+                service.close()
+
     def test_live_http_full_growth_workflow(self):
         with tempfile.TemporaryDirectory() as directory:
             service = AcceptanceService(directory)

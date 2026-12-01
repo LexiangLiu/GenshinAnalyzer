@@ -86,7 +86,7 @@ def import_account_snapshot_batch(payload: object) -> dict:
         try:
             snapshot = import_account_snapshot(row)
             external_id = snapshot.source.get("external_id")
-            if external_id:
+            if external_id and row.get("export_format") != "genshin-analyzer-account":
                 source_key = (snapshot.source.get("kind"), str(external_id))
                 if source_key in seen_sources:
                     raise ValueError("批量导入包含重复来源标识")
