@@ -215,6 +215,25 @@ class ResourcePlanningTests(unittest.TestCase):
         comparison = service.compare_plans(first["plan_id"], second["plan_id"])
         self.assertTrue(comparison["changed"])
 
+    def test_progress_updates_keep_the_original_snapshot_and_reject_invalid_rows(self):
+        service = PlanningService(self.root)
+        snapshot_id = service.accounts.save(self.snapshot)
+        with self.assertRaisesRegex(ValueError, "没有可更新"):
+            service.update_snapshot(snapshot_id, character_updates={"Neuvillette": {}, "missing": {}})
+        with self.assertRaisesRegex(ValueError, "武器等级"):
+            service.update_snapshot(snapshot_id, character_updates={"Neuvillette": {"weapon_level": 91}})
+        self.assertEqual(len(service.accounts.list()), 1)
+
+        result = service.update_snapshot(snapshot_id, character_updates={
+            "Neuvillette": {"talents": {"skill": 9}, "weapon_level": 81, "weapon_ascension": 6},
+        })
+        character, = result["snapshot"]["snapshot"]["characters"]
+        self.assertEqual(character["talents"], {"auto": 9, "skill": 9, "burst": 9})
+        self.assertEqual(character["weapon_ascension"], 6)
+        self.assertEqual(character["weapon_level"], 81)
+        self.assertEqual(result["snapshot"]["snapshot"]["inventory"], self.snapshot.inventory)
+        self.assertEqual(service.accounts.get(snapshot_id)["snapshot"], self.snapshot.to_dict())
+
     def test_actions_include_short_long_routes_and_unknown_placeholders(self):
         result = calculate_growth_plan(
             self.goal,

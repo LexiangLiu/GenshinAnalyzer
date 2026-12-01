@@ -149,7 +149,7 @@ class ValidateGenerationTests(unittest.TestCase):
         self.assertNotIn(b"__TRAVELER_ELEMENT_OPTIONS__", page)
         self.assertIn("账号快照与养成方案".encode("utf-8"), page)
         self.assertIn(b"resource-plan-button", page)
-        self.assertIn("更新所选角色状态并重算".encode("utf-8"), page)
+        self.assertIn("记录进度或重算".encode("utf-8"), page)
         self.assertIn(b"resource-list-button", page)
         self.assertIn("结构化养成决策查询".encode("utf-8"), page)
         self.assertIn(b"decision-query-button", page)

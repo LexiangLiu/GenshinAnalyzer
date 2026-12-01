@@ -515,7 +515,7 @@
           <div id="resource-plan-results" class="domain-results hidden"></div>
           <p class="section-label">方案闭环</p>
           <div class="button-row">
-            <button id="resource-update-button" class="button" type="button" disabled>更新所选角色状态并重算</button>
+            <button id="resource-update-button" class="button" type="button" disabled>记录进度或重算</button>
             <button id="resource-list-button" class="button" type="button">列出保存方案</button>
           </div>
           <div class="advanced">
@@ -580,6 +580,25 @@
       <button id="detail-close" class="button secondary" type="button" aria-label="关闭详情">关闭</button>
     </div>
     <div id="detail-dialog-body" class="detail-dialog-body"></div>
+  </dialog>
+  <dialog id="resource-progress-dialog" class="detail-dialog" aria-labelledby="resource-progress-title">
+    <header class="detail-dialog-head">
+      <div>
+        <h3 id="resource-progress-title">记录当前养成进度</h3>
+        <p>填写游戏中的实际状态。保存后会从更新的快照重算这份方案。</p>
+      </div>
+      <button id="resource-progress-close" class="button secondary" type="button">关闭</button>
+    </header>
+    <form id="resource-progress-form" class="detail-dialog-body">
+      <fieldset id="resource-progress-editor" disabled>
+        <legend>角色当前状态</legend>
+        <label class="field">角色<select id="resource-progress-character"></select></label>
+        <div id="resource-progress-fields" class="advanced"></div>
+        <p class="expectation-note">保持当前值即可按同一快照重算。武器突破阶段可留空。</p>
+        <div class="button-row"><button class="button" type="submit">保存进度并重算</button></div>
+      </fieldset>
+      <div id="resource-progress-status" class="status" role="status"></div>
+    </form>
   </dialog>
   <script>
     const state = {
@@ -2388,15 +2407,19 @@
       content.classList.remove("hidden");
     }
 
-    function activateResourcePlan(result, characterIds = []) {
+    let resourceProgress = null;
+
+    function activateResourcePlan(result) {
       renderResourcePlan(result);
       state.resourcePlan = {
         snapshot_id: result.snapshot_id,
         goal_id: result.goal_id,
         plan_id: result.plan_id,
-        characterIds
+        name: result.plan.name,
+        characterIds: (result.plan.data?.goal?.characters || []).map((row) => row.character_id)
       };
-      byId("resource-update-button").disabled = !characterIds.length;
+      byId("resource-update-button").disabled = !state.resourcePlan.characterIds.length
+        || !state.resourcePlan.snapshot_id || !state.resourcePlan.goal_id;
       byId("decision-query-button").disabled = false;
       updateResourceControls();
     }
@@ -2469,7 +2492,7 @@
       setStatus("resource-plan-status", "正在汇总离线图鉴资源、保存方案并标记缺失字段…");
       try {
         const result = await post("/api/resource-plan", {...source, name: goal.name, goal});
-        activateResourcePlan(result, snapshot ? [] : characters.map((row) => row.character_id));
+        activateResourcePlan(result);
         byId("resource-compare-first").value = result.plan_id;
         byId("resource-compare-second").value = "";
         setStatus("resource-plan-status", `方案已保存（${result.plan_id}）。`);
@@ -2481,60 +2504,131 @@
       }
     });
 
+    const progressFields = [
+      ["level", "当前角色等级", 1, 100], ["ascension", "角色突破阶段", 0, 7],
+      ["constellation", "当前命座", 0, 6],
+      ...Object.entries(talentNames).map(([slot, name]) => [slot, `当前${name}等级`, 1, 15]),
+      ["weapon_level", "当前武器等级", 1, 90], ["weapon_ascension", "武器突破阶段", 0, 6]
+    ];
+    const progressDialog = byId("resource-progress-dialog");
+    const progressEditor = byId("resource-progress-editor");
+    const progressCharacter = byId("resource-progress-character");
+
+    function renderProgressFields() {
+      const character = resourceProgress?.characters.get(progressCharacter.value);
+      const content = byId("resource-progress-fields");
+      content.replaceChildren();
+      if (!character) return;
+      for (const [field, name, min, max] of progressFields) {
+        if (field.startsWith("weapon_") && !character.weapon_id) continue;
+        const label = document.createElement("label");
+        label.className = "field";
+        label.textContent = name;
+        const input = document.createElement("input");
+        input.type = "number";
+        input.name = field;
+        input.id = `resource-progress-${field}`;
+        input.min = min;
+        input.max = max;
+        input.value = character.talents[field] ?? character[field] ?? "";
+        input.required = field !== "weapon_ascension" && (field !== "weapon_level" || character.weapon_level != null);
+        label.append(input);
+        content.append(label);
+      }
+    }
+
+    byId("resource-progress-close").addEventListener("click", () => progressDialog.close());
+    progressDialog.addEventListener("cancel", (event) => {
+      if (resourceProgress?.saving) event.preventDefault();
+    });
+    progressDialog.addEventListener("close", () => { resourceProgress = null; });
+    progressCharacter.addEventListener("change", renderProgressFields);
+
     byId("resource-update-button").addEventListener("click", async () => {
-      const previousPlan = state.resourcePlan;
-      if (!previousPlan?.characterIds.length || !resourceTargetFields.every((id) => byId(id).reportValidity())) return;
-      const button = byId("resource-update-button");
-      const targetLevel = Number(byId("resource-target-level").value);
-      const targetTalent = Number(byId("resource-target-talent").value);
-      const targetWeaponLevel = Number(byId("resource-target-weapon-level").value);
-      const characterUpdates = Object.fromEntries(previousPlan.characterIds.map((character) => [
-        character,
-        {
-          level: targetLevel,
-          talents: {
-            auto: targetTalent,
-            skill: targetTalent,
-            burst: targetTalent
-          },
-          weapon_level: targetWeaponLevel
-        }
-      ]));
-      button.disabled = true;
-      setStatus("resource-loop-status", "正在创建更新后的账号快照并保留旧方案…");
+      const plan = state.resourcePlan;
+      if (!plan?.characterIds.length || progressDialog.open) return;
+      const progress = {plan, characters: new Map(), saving: false, revised: null};
+      resourceProgress = progress;
+      progressEditor.disabled = true;
+      progressCharacter.replaceChildren();
+      byId("resource-progress-fields").replaceChildren();
+      setStatus("resource-progress-status", "正在读取方案关联的快照…");
+      progressDialog.showModal();
       try {
-        const updated = await post("/api/account-state-update", {
-          snapshot_id: previousPlan.snapshot_id,
-          character_updates: characterUpdates,
-          metadata_updates: {
-            last_partial_update: "character_goal_state"
-          }
-        });
-        const recalculated = await post("/api/recalculate-resource-plan", {
-          snapshot_id: updated.snapshot_id,
-          goal_id: previousPlan.goal_id,
-          name: "状态更新后养成方案",
-          inventory: []
-        });
-        if (state.resourcePlan !== previousPlan) return;
-        activateResourcePlan({
-          ...recalculated,
-          snapshot_id: updated.snapshot_id,
-          goal_id: previousPlan.goal_id
-        }, previousPlan.characterIds);
-        byId("resource-compare-first").value = previousPlan.plan_id;
-        byId("resource-compare-second").value = recalculated.plan_id;
-        byId("resource-loop-results").replaceChildren();
-        const card = document.createElement("div");
-        card.className = "domain-card";
-        card.textContent = `旧快照已保留：${updated.previous_snapshot_id}；新快照：${updated.snapshot_id}；新方案：${recalculated.plan_id}`;
-        byId("resource-loop-results").append(card);
-        byId("resource-loop-results").classList.remove("hidden");
-        setStatus("resource-loop-status", "状态已局部更新，旧方案仍保留，新方案已重算。");
+        const result = await post("/api/account-export", {snapshot_id: plan.snapshot_id});
+        if (resourceProgress !== progress) return;
+        for (const character of result.snapshot.characters) {
+          if (!plan.characterIds.includes(character.identity)) continue;
+          progress.characters.set(character.identity, character);
+          progressCharacter.add(new Option(`${character.identity} · Lv.${character.level}`, character.identity));
+        }
+        if (!progress.characters.size) throw new Error("快照里没有这份方案的目标角色。");
+        renderProgressFields();
+        progressEditor.disabled = false;
+        setStatus("resource-progress-status", "");
+        progressCharacter.focus();
       } catch (error) {
-        setStatus("resource-loop-status", error.message, true);
+        if (resourceProgress === progress) setStatus("resource-progress-status", error.message, true);
+      }
+    });
+
+    byId("resource-progress-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const progress = resourceProgress;
+      const original = progress?.characters.get(progressCharacter.value);
+      if (!original || progress.saving) return;
+      const update = {};
+      const talents = {};
+      for (const input of byId("resource-progress-fields").querySelectorAll("input")) {
+        const field = input.name;
+        const value = input.value === "" ? null : Number(input.value);
+        if (Object.hasOwn(talentNames, field)) {
+          if (value !== original.talents[field]) talents[field] = value;
+        } else if (value !== (original[field] ?? null)) {
+          update[field] = value;
+        }
+      }
+      if (Object.keys(talents).length) update.talents = talents;
+      if (Object.hasOwn(update, "weapon_level")) {
+        const stage = byId("resource-progress-weapon_ascension");
+        update.weapon_ascension = stage.value === "" ? null : Number(stage.value);
+      }
+      const changed = Object.keys(update).length > 0;
+      const change = JSON.stringify([original.identity, update]);
+      const previous = progress.plan;
+      progress.saving = true;
+      progressEditor.disabled = true;
+      byId("resource-progress-close").disabled = true;
+      setStatus("resource-progress-status", "正在保存进度并计算材料缺口…");
+      try {
+        if (changed && progress.revised?.change !== change) {
+          const updated = await post("/api/account-state-update", {
+            snapshot_id: previous.snapshot_id,
+            character_updates: {[original.identity]: update}
+          });
+          progress.revised = {change, id: updated.snapshot_id};
+        }
+        const snapshotId = changed ? progress.revised.id : previous.snapshot_id;
+        const recalculated = await post("/api/recalculate-resource-plan", {
+          snapshot_id: snapshotId,
+          goal_id: previous.goal_id,
+          source_plan_id: changed ? undefined : previous.plan_id,
+          name: changed ? `${previous.name} · 进度更新` : previous.name
+        });
+        activateResourcePlan({...recalculated, snapshot_id: snapshotId, goal_id: previous.goal_id});
+        byId("resource-compare-first").value = previous.plan_id;
+        byId("resource-compare-second").value = recalculated.plan_id === previous.plan_id ? "" : recalculated.plan_id;
+        setStatus("resource-loop-status", changed ? "进度已保存，已用新快照重算方案。" : "已按当前快照核对方案。");
+        progressDialog.close();
+        if (changed) void refreshSnapshots(snapshotId);
+      } catch (error) {
+        const detail = changed && progress.revised?.change === change
+          ? `快照已保存（${progress.revised.id.slice(0, 8)}），可重试计算。` : "";
+        setStatus("resource-progress-status", `${detail}${error.message}`, true);
       } finally {
-        button.disabled = !state.resourcePlan?.characterIds.length;
+        progress.saving = false;
+        progressEditor.disabled = false;
+        byId("resource-progress-close").disabled = false;
       }
     });
 

@@ -1359,12 +1359,24 @@ class AcceptanceService:
             raise ValueError("snapshot_id 必须是有效字符串")
         if not isinstance(goal_id, str) or not goal_id:
             raise ValueError("goal_id 必须是有效字符串")
+        engine_results = payload.get("engine_results")
+        if (source_plan_id := payload.get("source_plan_id")) is not None:
+            if not isinstance(source_plan_id, str) or not source_plan_id:
+                raise ValueError("source_plan_id 必须是有效字符串")
+            source = self._planning.plans.get(source_plan_id)
+            if source["account_snapshot_id"] != snapshot_id or source["goal_id"] != goal_id:
+                raise ValueError("来源方案必须使用同一个账号快照和养成目标")
+            if engine_results is None:
+                engine_results = {
+                    key: result for key, result in (source["data"].get("engine_results") or {}).items()
+                    if result
+                }
         return self._planning.recalculate(
             account_snapshot_id=snapshot_id,
             goal_id=goal_id,
             name=str(payload.get("name") or "更新后养成方案"),
             inventory=payload.get("inventory"),
-            engine_results=payload.get("engine_results"),
+            engine_results=engine_results,
         )
 
     def list_resource_plans(self, payload: object = None) -> dict[str, Any]:

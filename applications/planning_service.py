@@ -174,10 +174,16 @@ class PlanningService:
         name: str | None = None,
     ) -> dict:
         """Create a new snapshot for a partial state update; retain the old snapshot."""
-        if not isinstance(character_updates, Mapping):
+        if character_updates is None:
             character_updates = {}
+        elif not isinstance(character_updates, Mapping) or any(
+            not isinstance(update, Mapping) for update in character_updates.values()
+        ):
+            raise ValueError("角色状态更新必须按角色身份填写")
         account = self.accounts.get(account_snapshot_id)
         old = AccountSnapshot.from_dict(account["snapshot"])
+        if character_updates.keys() - {character.identity for character in old.characters}:
+            raise ValueError("账号快照中没有可更新的目标角色")
         characters = []
         changed_characters = set()
         for character in old.characters:
@@ -187,12 +193,16 @@ class PlanningService:
                 continue
             changed_characters.add(character.identity)
             talents = dict(character.talents)
-            if isinstance(update.get("talents"), Mapping):
+            if update.get("talents") is not None:
+                if not isinstance(update["talents"], Mapping):
+                    raise ValueError("角色天赋更新必须按天赋名称填写")
                 talents.update(update["talents"])
             weapon_id = update.get("weapon_id", character.weapon_id)
             weapon_level = character.weapon_level
             if update.get("weapon_level") is not None:
                 weapon_level = int(update["weapon_level"])
+                if not 1 <= weapon_level <= 90:
+                    raise ValueError("武器等级必须介于 1 和 90")
             weapon_ascension = character.weapon_ascension
             if weapon_id != character.weapon_id or weapon_level != character.weapon_level:
                 weapon_ascension = None
@@ -217,9 +227,6 @@ class PlanningService:
                     )
                 ),
             ))
-        if character_updates and not changed_characters:
-            raise ValueError("账号快照中没有可更新的目标角色")
-
         inventory = dict(old.inventory)
         if isinstance(inventory_updates, Mapping):
             inventory.update(inventory_updates)
