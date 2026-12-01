@@ -68,6 +68,9 @@
     #resource-snapshot-roster legend { padding: 0 5px; color: var(--muted); }
     #resource-plan-results h3 { margin: 0; overflow-wrap: anywhere; }
     #resource-plan-results .resource-line { padding: 6px 0; border-bottom: 1px solid var(--line); }
+    #resource-overrides { margin-top: 14px; }
+    #resource-role-targets fieldset { min-width: 0; margin: 10px 0; }
+    #resource-role-targets .advanced { margin-top: 0; padding-top: 0; border: 0; }
     #resource-loop-results { overflow-wrap: anywhere; }
     .field input:focus { border-color: #5da991; box-shadow: 0 0 0 3px rgba(89, 182, 152, .11); }
     .field-hint { color: #71818d; font-size: 11px; line-height: 1.45; }
@@ -281,7 +284,7 @@
         <p>模拟账号可用于配装与刷本规划。本地账号快照可用于核算养成材料和库存缺口。</p>
         <a class="button secondary" href="#resource-panel">使用本地账号快照</a>
       </div>
-      <div class="hero-note">本页面只在本机提供服务；账号、SQLite 库存和结果保存在临时目录，关闭服务后清理。随机种子和搜索规模可见、可复现。</div>
+      <div class="hero-note">模拟库存随服务关闭清理。主动保存的账号快照和养成方案留在本机，可在重启后继续使用。</div>
     </header>
 
     <nav class="steps" aria-label="验收流程">
@@ -496,17 +499,22 @@
             <div id="resource-snapshot-characters" class="roster"></div>
           </fieldset>
           <p class="section-label">养成目标</p>
+          <label class="field">方案名称（可选）<input id="resource-plan-name" type="text" maxlength="80"></label>
           <div class="advanced">
-            <label class="field">目标角色等级
-              <input id="resource-target-level" type="number" min="1" max="90" value="90">
+            <label class="field">默认角色等级
+              <input id="resource-target-level" type="number" min="1" max="90" value="90" required>
             </label>
-            <label class="field">目标天赋等级
-              <input id="resource-target-talent" type="number" min="1" max="10" value="10">
+            <label class="field">默认天赋等级
+              <input id="resource-target-talent" type="number" min="1" max="10" value="10" required>
             </label>
-            <label class="field">目标武器等级
-              <input id="resource-target-weapon-level" type="number" min="1" max="90" value="90">
+            <label class="field">默认武器等级
+              <input id="resource-target-weapon-level" type="number" min="1" max="90" value="90" required>
             </label>
           </div>
+          <details id="resource-overrides" class="domain-card hidden">
+            <summary>逐角色设置目标</summary>
+            <div id="resource-role-targets"></div>
+          </details>
           <p class="expectation-note">根据离线图鉴汇总突破、天赋和武器突破费用。本地快照中未登记的材料数量标为未知。</p>
           <div class="button-row"><button id="resource-plan-button" class="button" type="button" disabled>保存并计算养成资源需求</button></div>
           <div id="resource-plan-status" class="status" role="status"></div>
@@ -615,6 +623,9 @@
       accountFarmingRequest: 0,
       resourcePlan: null,
       resourcePlanningPending: false,
+      growthTargetSource: null,
+      growthTargetView: null,
+      growthTargetOverrides: new Map(),
       savedSnapshot: null,
       snapshotRequest: 0,
       fixedSets: {},
@@ -636,6 +647,11 @@
       GEO_DMG_BONUS: "岩元素伤害加成", PHYSICAL_DMG_BONUS: "物理伤害加成"
     };
     const talentNames = { auto: "普通攻击", skill: "元素战技", burst: "元素爆发" };
+    const growthTargetFields = [
+      ["level", "角色等级", "resource-target-level", 90],
+      ...Object.entries(talentNames).map(([slot, name]) => [slot, name, "resource-target-talent", 10]),
+      ["weapon", "武器等级", "resource-target-weapon-level", 90]
+    ];
     const internalFormulaToken = /\b(?:HP|ATK|DEF|ELEMENTAL_MASTERY|ENERGY_RECHARGE|CRIT_RATE|CRIT_DMG|[A-Z]+_DMG_BONUS|SET[_-]?\d+(?:[_-]\d+)?|set_id)\b|\b[a-z][a-z0-9]*_[a-z0-9_]+\b/i;
     const safeDisplayText = (value, fallback = "未命名效果") => {
       const result = text(value);
@@ -904,11 +920,62 @@
       return (selectedSnapshot()?.characters || []).filter((character) => selected.has(character.identity));
     }
 
+    function growthTargetRows() {
+      if (selectedSnapshot()) return snapshotCharacters();
+      if (byId("resource-source").value !== "simulation" || !state.account) return [];
+      const selected = new Set(selectedCharacters());
+      return state.account.account.optimizable_roster.filter((row) => selected.has(row.character));
+    }
+
+    function renderGrowthOverrides(rows) {
+      const source = byId("resource-source").value === "simulation"
+        ? state.account?.session_id : byId("resource-source").value;
+      if (source !== state.growthTargetSource) {
+        state.growthTargetOverrides.clear();
+        state.growthTargetSource = source;
+      }
+      const view = JSON.stringify([source, rows.map((row) => row.identity || row.character)]);
+      if (view === state.growthTargetView) return;
+      state.growthTargetView = view;
+      byId("resource-overrides").classList.toggle("hidden", !rows.length);
+      const content = byId("resource-role-targets");
+      content.replaceChildren();
+      for (const row of rows) {
+        const identity = row.character || row.identity;
+        const overrides = state.growthTargetOverrides.get(identity) || {};
+        state.growthTargetOverrides.set(identity, overrides);
+        const fieldset = document.createElement("fieldset");
+        fieldset.className = "domain-card";
+        const legend = document.createElement("legend");
+        legend.textContent = row.name_zh || identity;
+        const fields = document.createElement("div");
+        fields.className = "advanced";
+        for (const [key, title, , maximum] of growthTargetFields) {
+          if (key === "weapon" && !(row.weapon_id || row.weapon)) continue;
+          const label = document.createElement("label");
+          label.className = "field";
+          label.textContent = title;
+          const input = document.createElement("input");
+          input.name = key;
+          input.type = "number";
+          input.min = 1;
+          input.max = maximum;
+          input.placeholder = "沿用默认";
+          input.value = overrides[key] || "";
+          input.addEventListener("input", () => { overrides[key] = input.value; });
+          label.append(input);
+          fields.append(label);
+        }
+        fieldset.append(legend, fields);
+        content.append(fieldset);
+      }
+    }
+
     function updateResourceControls() {
       const snapshot = selectedSnapshot();
-      const simulated = byId("resource-source").value === "simulation" && state.account;
-      const count = snapshot ? snapshotCharacters().length : simulated ? selectedCharacters().length : 0;
-      byId("resource-plan-button").disabled = state.resourcePlanningPending || count === 0;
+      const rows = growthTargetRows();
+      renderGrowthOverrides(rows);
+      byId("resource-plan-button").disabled = state.resourcePlanningPending || !rows.length;
       byId("account-export-button").disabled = !snapshot && !state.resourcePlan?.snapshot_id;
     }
 
@@ -2364,6 +2431,25 @@
       const title = document.createElement("h3");
       title.textContent = plan.name;
       content.append(title);
+      if (data.goal?.characters?.length) {
+        const details = document.createElement("details");
+        details.className = "domain-card";
+        const summary = document.createElement("summary");
+        summary.textContent = "方案中的养成目标";
+        details.append(summary);
+        for (const row of data.goal.characters) {
+          const line = document.createElement("p");
+          const goals = [];
+          if (row.target_level != null) goals.push(`角色 Lv.${row.target_level}`);
+          for (const [key, name] of Object.entries(talentNames)) {
+            if (row.target_talents?.[key] != null) goals.push(`${name} Lv.${row.target_talents[key]}`);
+          }
+          if (row.build?.weapon_target_level != null) goals.push(`武器 Lv.${row.build.weapon_target_level}`);
+          line.textContent = [row.character_id, ...goals].join(" · ");
+          details.append(line);
+        }
+        content.append(details);
+      }
       if (data.method) {
         const evidence = document.createElement("p");
         evidence.className = "expectation-note";
@@ -2424,36 +2510,37 @@
       updateResourceControls();
     }
 
-    const resourceTargetFields = ["resource-target-level", "resource-target-talent", "resource-target-weapon-level"];
-    resourceTargetFields.forEach((id) => { byId(id).required = true; });
-
     byId("resource-plan-button").addEventListener("click", async () => {
       const snapshot = selectedSnapshot();
-      if (!snapshot && (!state.account || byId("resource-source").value !== "simulation")) return;
-      if (!resourceTargetFields.every((id) => byId(id).reportValidity())) return;
-      const targetLevel = Number(byId("resource-target-level").value);
-      const targetTalent = Number(byId("resource-target-talent").value);
-      const targetWeaponLevel = Number(byId("resource-target-weapon-level").value);
-      const selected = snapshot ? snapshotCharacters() : selectedCharacters().map((character) =>
-        state.account.account.optimizable_roster.find((row) => row.character === character));
+      const selected = growthTargetRows();
+      if (!selected.length || !growthTargetFields.every(([, , id]) => byId(id).reportValidity())) return;
+      const invalid = byId("resource-role-targets").querySelector("input:invalid");
+      if (invalid) {
+        byId("resource-overrides").open = true;
+        invalid.reportValidity();
+        return;
+      }
+      const defaults = Object.fromEntries(growthTargetFields.map(([field, , id]) => [field, byId(id).valueAsNumber]));
       const fixedSets = snapshot ? {} : selectedFixedSets();
       const formulaObjectives = snapshot ? {} : selectedFormulaObjectives();
       const characters = selected.map((row) => {
         const characterId = snapshot ? row.identity : row.character;
         const weapon = snapshot ? row.weapon_id : row.weapon;
+        const overrides = state.growthTargetOverrides.get(characterId) || {};
+        const target = (field, current) => Math.max(Number(overrides[field] || defaults[field]), current || 1);
         return {
           character_id: characterId,
-          target_level: Math.max(targetLevel, snapshot ? row.level : 1),
-          target_constellation: snapshot ? row.constellation : 0,
+          target_level: target("level", row.level),
+          target_constellation: row.constellation ?? 0,
           target_talents: {
-            auto: Math.max(targetTalent, snapshot ? row.talents.auto : 1),
-            skill: Math.max(targetTalent, snapshot ? row.talents.skill : 1),
-            burst: Math.max(targetTalent, snapshot ? row.talents.burst : 1)
+            auto: target("auto", row.talents?.auto),
+            skill: target("skill", row.talents?.skill),
+            burst: target("burst", row.talents?.burst)
           },
           build: {
             weapon_id: weapon || null,
-            weapon_target_level: weapon ? Math.max(targetWeaponLevel, snapshot ? row.weapon_level || 1 : 1) : null,
-            weapon_target_refinement: weapon ? snapshot ? row.weapon_refinement : 1 : null,
+            weapon_target_level: weapon ? target("weapon", row.weapon_level) : null,
+            weapon_target_refinement: weapon ? row.weapon_refinement : null,
             four_piece_set: fixedSets[characterId] || row.model_target_four_piece_set || null,
             formula_objectives: formulaObjectives[characterId]
               ? [formulaObjectives[characterId]]
@@ -2464,7 +2551,7 @@
         };
       });
       const goal = {
-        name: snapshot ? `${snapshot.name} · 养成方案` : "模拟账号养成方案",
+        name: byId("resource-plan-name").value.trim() || (snapshot ? `${snapshot.name} · 养成方案` : "模拟账号养成方案"),
         horizon: "mixed",
         characters
       };
