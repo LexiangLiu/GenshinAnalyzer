@@ -2285,6 +2285,57 @@
     ["expectation-domain", "expectation-start", "expectation-budgets", "expectation-samples"]
       .forEach((id) => byId(id).addEventListener("input", invalidateExpectations));
 
+    function resourceActionTitle(action) {
+      const talents = {auto: "普攻", skill: "元素战技", burst: "元素爆发"};
+      const titles = {
+        character_ascension: `角色突破至 Lv.${action.target_level}`,
+        talent_upgrade: `${talents[action.slot] || "天赋"} Lv.${action.from_level} → Lv.${action.to_level}`,
+        weapon_upgrade: `武器突破至 Lv.${action.target_level}`
+      };
+      return titles[action.action_type] && `${action.character} · ${titles[action.action_type]}`;
+    }
+
+    function appendResourceActionCosts(content, data) {
+      const actions = (data.actions || []).filter(resourceActionTitle);
+      if (!actions.length) return;
+      const note = document.createElement("p");
+      note.className = "expectation-note";
+      if (data.method?.action_costs !== "per_action") {
+        note.textContent = "这份历史方案只有汇总明细。重新计算后可查看每项行动的材料。";
+        content.append(note);
+        return;
+      }
+      const title = document.createElement("h4");
+      title.textContent = "按行动查看材料";
+      note.textContent = "单项缺口按行动分别与当前库存比较。安排多项养成时，以方案总缺口为准。";
+      content.append(title, note);
+      actions.forEach((action) => {
+        const details = document.createElement("details");
+        details.className = "domain-card";
+        const heading = document.createElement("summary");
+        heading.textContent = resourceActionTitle(action);
+        details.append(heading);
+        for (const line of action.cost) {
+          const row = document.createElement("div");
+          row.className = "resource-line";
+          const remaining = line.remaining == null ? "未登记" : number(line.remaining, 0);
+          row.textContent = `${line.name} · 需求 ${number(line.count, 0)} · 单项缺口 ${remaining}`;
+          details.append(row);
+        }
+        for (const message of action.missing_costs || []) {
+          const warning = document.createElement("p");
+          warning.textContent = message;
+          details.append(warning);
+        }
+        if (!action.cost.length && !action.missing_costs?.length) {
+          const empty = document.createElement("p");
+          empty.textContent = "此目标没有新增的离线突破或天赋材料记录。";
+          details.append(empty);
+        }
+        content.append(details);
+      });
+    }
+
     function renderResourcePlan(result) {
       const plan = result.plan;
       const data = plan.data || {};
@@ -2314,6 +2365,7 @@
         detail.textContent = "所选目标没有可汇总的新增材料需求。";
         content.append(detail);
       }
+      appendResourceActionCosts(content, data);
       (resources.unknown || []).forEach((item) => {
         const card = document.createElement("div");
         card.className = "domain-card";

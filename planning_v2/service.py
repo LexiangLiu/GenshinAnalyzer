@@ -1,33 +1,38 @@
 from __future__ import annotations
 
-from typing import Mapping
+from typing import Mapping, Sequence
 
 from account.models import AccountSnapshot
 from activities.evaluation import evaluate_activity_rules
 from damage.character_models import catalog_character_coverage, catalog_coverage_audit
 from goals.models import AccountGoal
-from resources.aggregation import (
-    aggregate_account_requirement,
-    aggregate_character_requirement,
-)
+from resources.aggregation import aggregate_growth_requirements
+from resources.models import ResourceRequirement
 
 
-def _action_status(requirement, relevant_unknown: list[dict]) -> str:
-    if relevant_unknown or any(line.remaining is None for line in requirement.lines):
-        return "blocked_unknown"
-    if requirement.lines:
-        if any(line.remaining is not None and line.remaining > 0 for line in requirement.lines):
-            return "cost_remaining"
-        return "ready"
-    return "unknown"
+GROWTH_PLAN_CALCULATION_VERSION = 2
 
 
-def _build_actions(goal: AccountGoal, snapshot: AccountSnapshot, inventory: Mapping[str, object] | None) -> list[dict]:
+def _action_cost(requirement: ResourceRequirement, field: str) -> dict:
+    lines = requirement.by_action.get(field, ())
+    unknown = [item["reason"] for item in requirement.unknown if item["field"] == field]
+    if unknown or any(line.remaining is None for line in lines):
+        status = "blocked_unknown"
+    elif any(line.remaining for line in lines):
+        status = "cost_remaining"
+    else:
+        status = "ready" if lines else "unknown"
+    return {"cost": [line.to_dict() for line in lines], "feasibility": status, "missing_costs": unknown}
+
+
+def _build_actions(
+    goal: AccountGoal, snapshot: AccountSnapshot, requirements: Sequence[ResourceRequirement | None],
+) -> list[dict]:
     states = {state.identity: state for state in snapshot.characters}
     actions = []
-    for character_goal in goal.characters:
+    for character_goal, requirement in zip(goal.characters, requirements):
         state = states.get(character_goal.character_id)
-        if state is None:
+        if state is None or requirement is None:
             actions.append({
                 "action_type": "character_missing",
                 "character": character_goal.character_id,
@@ -40,30 +45,16 @@ def _build_actions(goal: AccountGoal, snapshot: AccountSnapshot, inventory: Mapp
                 "risks": {"interval": "unknown", "reason": "账号快照中不存在该角色"},
             })
             continue
-        requirement = aggregate_character_requirement(
-            state,
-            character_goal,
-            inventory=inventory,
-        )
-        unknown_by_field = {
-            item["field"]: item
-            for item in requirement.unknown
-        }
         build = character_goal.build
 
         if character_goal.target_level is not None and character_goal.target_level > state.level:
-            relevant = [
-                item for field, item in unknown_by_field.items()
-                if field == "character_ascension"
-            ]
             actions.append({
                 "action_type": "character_ascension",
                 "character": character_goal.character_id,
                 "target_level": character_goal.target_level,
-                "cost": requirement.to_dict()["lines"],
+                **_action_cost(requirement, "character_ascension"),
                 "benefit": {"target_level": character_goal.target_level, "expected_gain": "unknown"},
                 "dependencies": ["offline_character_level_cost"],
-                "feasibility": _action_status(requirement, relevant),
                 "horizon": "short",
                 "priority": character_goal.short_term_priority,
                 "risks": {"interval": "unknown", "reason": "面板收益未由本行动单独计算"},
@@ -73,20 +64,15 @@ def _build_actions(goal: AccountGoal, snapshot: AccountSnapshot, inventory: Mapp
             target = (character_goal.target_talents or {}).get(slot)
             current = state.talents.get(slot)
             if type(target) is int and type(current) is int and target > current:
-                relevant = [
-                    item for field, item in unknown_by_field.items()
-                    if field == f"talent_{slot}"
-                ]
                 actions.append({
                     "action_type": "talent_upgrade",
                     "character": character_goal.character_id,
                     "slot": slot,
                     "from_level": current,
                     "to_level": target,
-                    "cost": requirement.to_dict()["lines"],
+                    **_action_cost(requirement, f"talent_{slot}"),
                     "benefit": {"target_talent": target, "expected_gain": "unknown"},
                     "dependencies": ["character_ascension"],
-                    "feasibility": _action_status(requirement, relevant),
                     "horizon": "short",
                     "priority": character_goal.short_term_priority,
                     "risks": {"interval": "unknown", "reason": "天赋收益需由公式覆盖和伤害模型确认"},
@@ -96,19 +82,14 @@ def _build_actions(goal: AccountGoal, snapshot: AccountSnapshot, inventory: Mapp
             weapon_change = build.weapon_id != state.weapon_id
             level_change = build.weapon_target_level != (state.weapon_level or 1)
             if weapon_change or level_change:
-                relevant = [
-                    item for field, item in unknown_by_field.items()
-                    if field == "weapon"
-                ]
                 actions.append({
                     "action_type": "weapon_upgrade",
                     "character": character_goal.character_id,
                     "target_weapon": build.weapon_id,
                     "target_level": build.weapon_target_level,
-                    "cost": requirement.to_dict()["lines"],
+                    **_action_cost(requirement, "weapon"),
                     "benefit": {"target_weapon": build.weapon_id, "target_level": build.weapon_target_level, "expected_gain": "unknown"},
                     "dependencies": ["weapon_access"],
-                    "feasibility": _action_status(requirement, relevant),
                     "horizon": "long",
                     "priority": character_goal.long_term_priority,
                     "risks": {"interval": "unknown", "reason": "武器面板收益需由现有伤害引擎重算"},
@@ -161,7 +142,7 @@ def calculate_growth_plan(
     if inventory is None:
         inventory = {**snapshot.inventory, "complete": snapshot.inventory.get("complete") is True}
 
-    requirement = aggregate_account_requirement(
+    requirement, character_requirements = aggregate_growth_requirements(
         goal,
         snapshot,
         inventory=inventory,
@@ -176,7 +157,7 @@ def calculate_growth_plan(
             "long_term_priority": character_goal.long_term_priority,
             "formula_coverage": coverage,
         })
-    actions = _build_actions(goal, snapshot, inventory)
+    actions = _build_actions(goal, snapshot, character_requirements)
     activity_evaluation = evaluate_activity_rules(goal.activity_rules)
     for accepted in activity_evaluation["accepted"]:
         rule = accepted["rule"]
@@ -331,6 +312,7 @@ def calculate_growth_plan(
         },
         "method": {
             "resource_aggregation": "offline_reference_cost_range_minus_inventory",
+            "action_costs": "per_action",
             "formula": "existing_damage_catalog_only",
             "loadout_search": "completed" if isinstance(loadout_result, Mapping) else "not_run",
             "formula_weighting": "completed" if isinstance(formula_result, Mapping) else "not_run",

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Mapping, Sequence
+from itertools import chain
+from typing import Iterable, Mapping
 
 from data.references import get_character_profile, get_game_record
 
@@ -91,7 +92,7 @@ def _resource_lines(
     return lines
 
 
-def _merge_costs(entries: Sequence[Mapping[str, object]], inventory: Mapping[str, object] | None) -> list[ResourceLine]:
+def _merge_costs(entries: Iterable[Mapping[str, object]], inventory: Mapping[str, object] | None) -> list[ResourceLine]:
     totals = defaultdict(int)
     names = {}
     for entry in entries:
@@ -109,7 +110,7 @@ def aggregate_character_requirement(
 ) -> ResourceRequirement:
     """Aggregate only costs present in the pinned offline reference snapshots."""
     identity = character_state.identity
-    entries = []
+    entries: dict[str, list[dict]] = defaultdict(list)
     unknown = []
     actions = []
 
@@ -128,7 +129,7 @@ def aggregate_character_requirement(
     target_level = character_goal.target_level
     if target_level is not None:
         target_stage = _target_ascension(target_level)
-        entries.extend(_cost_entries(
+        entries["character_ascension"].extend(_cost_entries(
             character_costs,
             "ascend",
             character_state.ascension,
@@ -166,7 +167,7 @@ def aggregate_character_requirement(
                 continue
             for level in range(max(current + 1, 2), target + 1):
                 for entry in talent_costs.get(f"lvl{level}", ()):
-                    entries.append({
+                    entries[f"talent_{slot}"].append({
                         "resource_id": entry.get("id"),
                         "name": str(entry.get("name") or entry.get("id")),
                         "count": int(entry.get("count", 0)),
@@ -208,7 +209,7 @@ def aggregate_character_requirement(
                         "character": identity,
                         "reason": "武器停在突破等级节点，当前突破阶段未登记，已知材料可能只是下限",
                     })
-            entries.extend(_cost_entries(
+            entries["weapon"].extend(_cost_entries(
                 weapon_costs,
                 "ascend",
                 current_stage,
@@ -236,8 +237,12 @@ def aggregate_character_requirement(
             "source": "existing_optimizer_not_yet_recomputed",
         })
 
-    lines = _merge_costs(entries, inventory)
-    return ResourceRequirement(lines=lines, unknown=tuple(unknown), actions=tuple(actions))
+    return ResourceRequirement(
+        lines=_merge_costs(chain.from_iterable(entries.values()), inventory),
+        unknown=tuple(unknown),
+        actions=tuple(actions),
+        by_action={field: _merge_costs(rows, inventory) for field, rows in entries.items()},
+    )
 
 
 def aggregate_account_requirement(
@@ -246,6 +251,16 @@ def aggregate_account_requirement(
     *,
     inventory: Mapping[str, object] | None = None,
 ) -> ResourceRequirement:
+    return aggregate_growth_requirements(account_goal, account_snapshot, inventory=inventory)[0]
+
+
+def aggregate_growth_requirements(
+    account_goal,
+    account_snapshot,
+    *,
+    inventory: Mapping[str, object] | None = None,
+) -> tuple[ResourceRequirement, list[ResourceRequirement | None]]:
+    """Return the shared account total and one result per goal in input order."""
     states = {
         state.identity: state
         for state in account_snapshot.characters
@@ -254,9 +269,11 @@ def aggregate_account_requirement(
     names = {}
     unknown = []
     actions = []
+    character_requirements = []
     for goal in account_goal.characters:
         state = states.get(goal.character_id)
         if state is None:
+            character_requirements.append(None)
             unknown.append({
                 "field": "character",
                 "character": goal.character_id,
@@ -264,6 +281,7 @@ def aggregate_account_requirement(
             })
             continue
         requirement = aggregate_character_requirement(state, goal, inventory=inventory)
+        character_requirements.append(requirement)
         unknown.extend(requirement.unknown)
         actions.extend(requirement.actions)
         for line in requirement.lines:
@@ -274,4 +292,4 @@ def aggregate_account_requirement(
         lines=tuple(_resource_lines(lines, names, inventory)),
         unknown=tuple(unknown),
         actions=tuple(actions),
-    )
+    ), character_requirements

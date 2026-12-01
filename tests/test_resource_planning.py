@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -97,6 +98,28 @@ class ResourcePlanningTests(unittest.TestCase):
         complete = replace(self.snapshot, inventory={"complete": True, "items": self.snapshot.inventory["items"]})
         result = calculate_growth_plan(self.goal, complete)
         self.assertTrue(all(line["remaining"] is not None for line in result["resources"]["lines"]))
+
+    def test_action_costs_sum_to_the_total_and_unknowns_stay_with_their_action(self):
+        initial = calculate_growth_plan(self.goal, self.snapshot)
+        totals = {line["resource_id"]: line["count"] for line in initial["resources"]["lines"]}
+        inventory = {"complete": True, "items": totals}
+        result = calculate_growth_plan(self.goal, self.snapshot, inventory=inventory)
+        actions = [action for action in result["actions"] if isinstance(action["cost"], list)]
+        combined = Counter()
+        for action in actions:
+            for line in action["cost"]:
+                combined[line["resource_id"]] += line["count"]
+            if action["action_type"] == "weapon_upgrade":
+                self.assertEqual(action["feasibility"], "blocked_unknown")
+                self.assertTrue(action["missing_costs"])
+            else:
+                self.assertEqual(action["feasibility"], "ready")
+                self.assertEqual(action["missing_costs"], [])
+        self.assertEqual(len(actions), 5)
+        self.assertEqual(combined, totals)
+        talents = {action["slot"]: action for action in actions if action["action_type"] == "talent_upgrade"}
+        mora = lambda action: next(line["count"] for line in action["cost"] if line["resource_id"] == 202)
+        self.assertGreater(mora(talents["skill"]), mora(talents["auto"]))
 
     def test_weapon_at_level_cap_uses_recorded_ascension(self):
         unknown = calculate_growth_plan(self.goal, self.snapshot)["resources"]

@@ -12,7 +12,7 @@ from account.store import AccountStore
 from account.importer import import_account_snapshot
 from goals.models import AccountGoal
 from goals.store import GoalStore
-from planning_v2.service import calculate_growth_plan
+from planning_v2.service import GROWTH_PLAN_CALCULATION_VERSION, calculate_growth_plan
 from plans.store import PlanStore
 from .backup import PersistenceBackup
 
@@ -61,6 +61,7 @@ class PlanningService:
         engine_results: Mapping[str, object] | None,
     ) -> str:
         payload = {
+            "calculation_version": GROWTH_PLAN_CALCULATION_VERSION,
             "account_snapshot_id": account_snapshot_id,
             "goal_id": goal_id,
             "snapshot": snapshot,

@@ -35,6 +35,7 @@ class ResourceRequirement:
     lines: Sequence[ResourceLine] = ()
     unknown: Sequence[Mapping[str, object]] = ()
     actions: Sequence[Mapping[str, object]] = ()
+    by_action: Mapping[str, Sequence[ResourceLine]] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
