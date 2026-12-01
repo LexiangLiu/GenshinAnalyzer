@@ -1401,6 +1401,13 @@ class AcceptanceService:
         with self._lock:
             return self._planning.plan_material_sources(plan_id)
 
+    def update_plan_material_counts(self, payload: object) -> dict[str, Any]:
+        if not isinstance(payload, dict) or not isinstance(payload.get("plan_id"), str):
+            raise ValueError("请提供有效的 plan_id")
+        if not isinstance(payload.get("counts"), dict):
+            raise ValueError("材料库存更新必须按资源标识填写")
+        return self._planning.update_plan_material_counts(payload["plan_id"], payload["counts"])
+
     def compare_resource_plans(self, payload: object) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("请求内容必须是 JSON 对象")
@@ -2371,6 +2378,7 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
             "/api/expectations": self.server.service.expectations,
             "/api/account-farming": self.server.service.account_farming,
             "/api/resource-plan": self.server.service.resource_plan,
+            "/api/resource-plan/material-counts": self.server.service.update_plan_material_counts,
             "/api/account-import": self.server.service.import_account_snapshot,
             "/api/account-import-batch": self.server.service.import_account_snapshot_batch,
             "/api/account-export": self.server.service.export_account_snapshot,

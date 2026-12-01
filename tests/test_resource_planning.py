@@ -12,6 +12,7 @@ from activities import ActivityRule, evaluate_activity_rules
 from applications import PlanningService, PersistenceBackup
 from goals import AccountGoal, BuildGoal, CharacterGoal
 from planning_v2 import calculate_growth_plan
+from resources.inventory_counts import patch_inventory_items
 from resources.sources import material_source
 from damage.character_models import catalog_coverage_audit
 from data.provenance import provenance_snapshot
@@ -184,6 +185,41 @@ class ResourcePlanningTests(unittest.TestCase):
         ]):
             self.assertIsNone(material_source(104334)["schedule"])
         self.assertIsNone(material_source("unknown-material"))
+
+    def test_edit_plan_inventory_keeps_the_old_snapshot_and_distinguishes_unknown_from_zero(self):
+        service = PlanningService(self.root)
+        snapshot = replace(self.snapshot, inventory={"complete": False, "items": [
+            {"name": "摩拉", "count": 10000, "origin": "manual"}, {"id": 999999, "count": 2},
+        ]})
+        old_id = service.accounts.save(snapshot)
+        goal_id = service.goals.save(self.goal)
+        old = service.calculate_and_save(account_snapshot_id=old_id, goal_id=goal_id)
+        with self.assertRaisesRegex(ValueError, "方案所需"):
+            service.update_plan_material_counts(old["plan_id"], {"999999": 6})
+        with self.assertRaisesRegex(ValueError, "非负整数"):
+            service.update_plan_material_counts(old["plan_id"], {"202": -1})
+        self.assertEqual(len(service.accounts.list()), 1)
+
+        revised = service.update_plan_material_counts(old["plan_id"], {"202": 0})
+        current = service.accounts.get(revised["snapshot_id"])["snapshot"]["inventory"]
+        self.assertEqual(current["items"], [{"name": "摩拉", "count": 0, "origin": "manual"}, {"id": 999999, "count": 2}])
+        self.assertEqual(service.accounts.get(old_id)["snapshot"]["inventory"], snapshot.inventory)
+        plan = service.recalculate(account_snapshot_id=revised["snapshot_id"], goal_id=goal_id)
+        mora = next(row for row in service.plan_material_sources(plan["plan_id"])["materials"] if row["resource_id"] == 202)
+        self.assertEqual(mora["recorded_count"], 0)
+        self.assertEqual(mora["remaining"], mora["count"])
+
+        removed = service.update_plan_material_counts(plan["plan_id"], {"202": None})
+        plan = service.recalculate(account_snapshot_id=removed["snapshot_id"], goal_id=goal_id)
+        mora = next(row for row in service.plan_material_sources(plan["plan_id"])["materials"] if row["resource_id"] == 202)
+        self.assertIsNone(mora["recorded_count"])
+        self.assertIsNone(mora["remaining"])
+
+    def test_material_updates_preserve_legacy_inventory_mapping_metadata(self):
+        items = patch_inventory_items({
+            202: {"count": 42, "note": "manual"}, "104334": 3, "artifact_count": 50,
+        }, {202: ("摩拉", 7), "104334": ("书", None), 104319: ("智识之冕", 0)})
+        self.assertEqual(items, {202: {"count": 7, "note": "manual"}, "104319": 0})
 
     def test_constellation_gap_is_unknown(self):
         goal = AccountGoal(

@@ -73,6 +73,8 @@
     #resource-role-targets .advanced { margin-top: 0; padding-top: 0; border: 0; }
     .material-source-list p { margin: 4px 0; }
     .material-source-controls { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-top: 10px; }
+    .material-inventory-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, 8rem); gap: .6rem; align-items: center; padding: .35rem 0; }
+    .material-inventory-row small { display: block; color: var(--muted); }
     #resource-loop-results { overflow-wrap: anywhere; }
     .field input:focus { border-color: #5da991; box-shadow: 0 0 0 3px rgba(89, 182, 152, .11); }
     .field-hint { color: #71818d; font-size: 11px; line-height: 1.45; }
@@ -526,6 +528,7 @@
           <p class="section-label">方案闭环</p>
           <div class="button-row">
             <button id="resource-update-button" class="button" type="button" disabled>记录进度或重算</button>
+            <button id="resource-inventory-button" class="button secondary" type="button" disabled>登记材料库存</button>
             <button id="resource-list-button" class="button" type="button">列出保存方案</button>
           </div>
           <div class="advanced">
@@ -590,6 +593,20 @@
       <button id="detail-close" class="button secondary" type="button" aria-label="关闭详情">关闭</button>
     </div>
     <div id="detail-dialog-body" class="detail-dialog-body"></div>
+  </dialog>
+  <dialog id="resource-inventory-dialog" class="detail-dialog" aria-labelledby="resource-inventory-title">
+    <header class="detail-dialog-head">
+      <div><h3 id="resource-inventory-title">登记材料库存</h3><p id="resource-inventory-hint"></p></div>
+      <button id="resource-inventory-close" class="button secondary" type="button">关闭</button>
+    </header>
+    <form id="resource-inventory-form" class="detail-dialog-body">
+      <fieldset id="resource-inventory-editor" disabled>
+        <legend>实际持有数量</legend>
+        <div id="resource-inventory-fields"></div>
+        <div class="button-row"><button class="button" type="submit">保存库存并重算</button></div>
+      </fieldset>
+      <div id="resource-inventory-status" class="status" role="status"></div>
+    </form>
   </dialog>
   <dialog id="resource-progress-dialog" class="detail-dialog" aria-labelledby="resource-progress-title">
     <header class="detail-dialog-head">
@@ -2586,8 +2603,25 @@
       };
       byId("resource-update-button").disabled = !state.resourcePlan.characterIds.length
         || !state.resourcePlan.snapshot_id || !state.resourcePlan.goal_id;
+      byId("resource-inventory-button").disabled = !state.resourcePlan.snapshot_id || !state.resourcePlan.goal_id
+        || !result.plan.data?.resources?.lines?.length;
       byId("decision-query-button").disabled = false;
       updateResourceControls();
+    }
+
+    async function recalculateSavedPlan(previous, snapshotId, revisionLabel) {
+      const changed = snapshotId !== previous.snapshot_id;
+      const suffix = ` · ${revisionLabel}`;
+      const result = await post("/api/recalculate-resource-plan", {
+        snapshot_id: snapshotId,
+        goal_id: previous.goal_id,
+        source_plan_id: changed ? undefined : previous.plan_id,
+        name: changed && !previous.name.endsWith(suffix) ? previous.name + suffix : previous.name
+      });
+      activateResourcePlan({...result, snapshot_id: snapshotId, goal_id: previous.goal_id});
+      byId("resource-compare-first").value = previous.plan_id;
+      byId("resource-compare-second").value = result.plan_id === previous.plan_id ? "" : result.plan_id;
+      if (changed) void refreshSnapshots(snapshotId);
     }
 
     byId("resource-plan-button").addEventListener("click", async () => {
@@ -2776,18 +2810,9 @@
           progress.revised = {change, id: updated.snapshot_id};
         }
         const snapshotId = changed ? progress.revised.id : previous.snapshot_id;
-        const recalculated = await post("/api/recalculate-resource-plan", {
-          snapshot_id: snapshotId,
-          goal_id: previous.goal_id,
-          source_plan_id: changed ? undefined : previous.plan_id,
-          name: changed ? `${previous.name} · 进度更新` : previous.name
-        });
-        activateResourcePlan({...recalculated, snapshot_id: snapshotId, goal_id: previous.goal_id});
-        byId("resource-compare-first").value = previous.plan_id;
-        byId("resource-compare-second").value = recalculated.plan_id === previous.plan_id ? "" : recalculated.plan_id;
+        await recalculateSavedPlan(previous, snapshotId, "进度更新");
         setStatus("resource-loop-status", changed ? "进度已保存，已用新快照重算方案。" : "已按当前快照核对方案。");
         progressDialog.close();
-        if (changed) void refreshSnapshots(snapshotId);
       } catch (error) {
         const detail = changed && progress.revised?.change === change
           ? `快照已保存（${progress.revised.id.slice(0, 8)}），可重试计算。` : "";
@@ -2796,6 +2821,95 @@
         progress.saving = false;
         progressEditor.disabled = false;
         byId("resource-progress-close").disabled = false;
+      }
+    });
+
+    let inventoryRevision = null;
+    const inventoryDialog = byId("resource-inventory-dialog");
+    const inventoryEditor = byId("resource-inventory-editor");
+    const inventoryFields = byId("resource-inventory-fields");
+    const inventoryClose = byId("resource-inventory-close");
+    inventoryClose.addEventListener("click", () => inventoryDialog.close());
+    inventoryDialog.addEventListener("cancel", (event) => {
+      if (inventoryRevision?.saving) event.preventDefault();
+    });
+    inventoryDialog.addEventListener("close", () => { inventoryRevision = null; });
+
+    byId("resource-inventory-button").addEventListener("click", async () => {
+      const plan = state.resourcePlan;
+      if (!plan || inventoryDialog.open) return;
+      const revision = {plan, revised: null, saving: false};
+      inventoryRevision = revision;
+      inventoryEditor.disabled = true;
+      inventoryFields.replaceChildren();
+      byId("resource-inventory-hint").textContent = "";
+      setStatus("resource-inventory-status", "正在读取方案关联的库存…");
+      inventoryDialog.showModal();
+      try {
+        const data = await get(`/api/resource-plan/materials?${new URLSearchParams({plan_id: plan.plan_id})}`);
+        if (inventoryRevision !== revision) return;
+        byId("resource-inventory-hint").textContent = data.inventory_complete
+          ? "此快照使用完整库存，留空按 0 计算。保存后将用新快照重算。"
+          : "留空表示未登记，明确没有的材料可填 0。保存后将用新快照重算。";
+        for (const row of data.materials) {
+          const label = document.createElement("label");
+          label.className = "field material-inventory-row";
+          const description = document.createElement("span");
+          description.textContent = row.name;
+          const required = document.createElement("small");
+          required.textContent = `方案需要 ${number(row.count, 0)}`;
+          description.append(required);
+          const input = document.createElement("input");
+          input.type = "number";
+          input.min = 0;
+          input.max = Number.MAX_SAFE_INTEGER;
+          input.name = row.resource_id;
+          input.value = row.recorded_count ?? "";
+          input.defaultValue = input.value;
+          input.placeholder = data.inventory_complete ? "0" : "未登记";
+          input.setAttribute("aria-label", `${row.name}持有数量`);
+          label.append(description, input);
+          inventoryFields.append(label);
+        }
+        inventoryEditor.disabled = false;
+        setStatus("resource-inventory-status", "");
+      } catch (error) {
+        if (inventoryRevision === revision) setStatus("resource-inventory-status", error.message, true);
+      }
+    });
+
+    byId("resource-inventory-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const revision = inventoryRevision;
+      if (!revision || revision.saving) return;
+      const counts = Object.fromEntries([...inventoryFields.querySelectorAll("input")]
+        .filter((input) => input.value !== input.defaultValue)
+        .map((input) => [input.name, input.value === "" ? null : input.valueAsNumber]));
+      if (!Object.keys(counts).length) {
+        setStatus("resource-inventory-status", "没有需要保存的库存变更。");
+        return;
+      }
+      const change = JSON.stringify(counts);
+      revision.saving = true;
+      inventoryEditor.disabled = true;
+      inventoryClose.disabled = true;
+      setStatus("resource-inventory-status", "正在保存库存并重算…");
+      try {
+        if (revision.revised?.change !== change) {
+          const updated = await post("/api/resource-plan/material-counts", {plan_id: revision.plan.plan_id, counts});
+          revision.revised = {change, id: updated.snapshot_id};
+        }
+        await recalculateSavedPlan(revision.plan, revision.revised.id, "库存更新");
+        setStatus("resource-loop-status", "材料库存已保存，已用新快照重算缺口。");
+        inventoryDialog.close();
+      } catch (error) {
+        const detail = revision.revised?.change === change
+          ? `快照已保存（${revision.revised.id.slice(0, 8)}），可重试计算。` : "";
+        setStatus("resource-inventory-status", `${detail}${error.message}`, true);
+      } finally {
+        revision.saving = false;
+        inventoryEditor.disabled = false;
+        inventoryClose.disabled = false;
       }
     });
 
@@ -2926,6 +3040,7 @@
         byId("persistence-results").classList.remove("hidden");
         state.resourcePlan = null;
         byId("resource-update-button").disabled = true;
+        byId("resource-inventory-button").disabled = true;
         byId("decision-query-button").disabled = true;
         byId("resource-compare-first").value = "";
         byId("resource-compare-second").value = "";

@@ -6,6 +6,7 @@ from typing import Iterable, Mapping
 
 from data.references import get_character_profile, get_game_record
 
+from .inventory_counts import inventory_item_counts
 from .models import ResourceLine, ResourceRequirement
 
 
@@ -46,34 +47,10 @@ def _cost_entries(costs: Mapping[str, object], prefix: str, start: int, end: int
     return rows
 
 
-def _inventory_items(inventory: Mapping[str, object] | None) -> dict[str, int]:
-    if not isinstance(inventory, Mapping):
-        return {}
-    raw = inventory.get("items", inventory)
-    result = {}
-    if isinstance(raw, Mapping):
-        for key, value in raw.items():
-            if isinstance(value, Mapping):
-                count = value.get("count")
-            else:
-                count = value
-            if type(count) is int and count >= 0:
-                result[str(key)] = count
-    elif isinstance(raw, (list, tuple)):
-        for item in raw:
-            if not isinstance(item, Mapping):
-                continue
-            count = item.get("count")
-            key = item.get("id", item.get("name"))
-            if key is not None and type(count) is int and count >= 0:
-                result[str(key)] = count
-    return result
-
-
 def _resource_lines(
     totals: Mapping[str, int], names: Mapping[str, str], inventory: Mapping[str, object] | None,
 ) -> list[ResourceLine]:
-    available = _inventory_items(inventory)
+    available = inventory_item_counts(inventory)
     complete = not isinstance(inventory, Mapping) or inventory.get("complete", True) is True
     lines = []
     for resource_id, count in sorted(totals.items()):

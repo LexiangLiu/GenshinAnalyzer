@@ -5,6 +5,7 @@ from typing import Mapping
 import hashlib
 import json
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 
 from account.models import AccountSnapshot, CharacterState
@@ -15,6 +16,7 @@ from goals.models import AccountGoal
 from goals.store import GoalStore
 from planning_v2.service import GROWTH_PLAN_CALCULATION_VERSION, calculate_growth_plan
 from plans.store import PlanStore
+from resources.inventory_counts import inventory_item_counts, patch_inventory_items
 from resources.sources import WEEKDAYS, material_source
 from .backup import PersistenceBackup
 
@@ -300,15 +302,42 @@ class PlanningService:
     def plan_material_sources(self, plan_id: str) -> dict:
         plan = self.plans.get(plan_id)
         lines = plan["data"].get("resources", {}).get("lines", ())
+        snapshot_id = plan["account_snapshot_id"]
+        inventory = self.accounts.get(snapshot_id)["snapshot"]["inventory"] if snapshot_id else {}
+        counts = inventory_item_counts(inventory)
         return {
             "schema_version": 1,
             "game_version": game_data_info()["game_version"],
             "weekdays": list(WEEKDAYS),
+            "inventory_complete": inventory.get("complete") is True,
             "materials": [
-                {**line, "acquisition": material_source(line["resource_id"])}
+                {**line, "acquisition": material_source(line["resource_id"]),
+                 "recorded_count": counts.get(str(line["resource_id"]), counts.get(line["name"]))}
                 for line in lines
             ],
         }
+
+    def update_plan_material_counts(self, plan_id: str, counts: Mapping[str, int | None]) -> dict:
+        plan = self.plans.get(plan_id)
+        snapshot_id = plan["account_snapshot_id"]
+        if not snapshot_id:
+            raise ValueError("方案缺少可编辑的账号快照")
+        lines = {str(line["resource_id"]): line for line in plan["data"].get("resources", {}).get("lines", ())}
+        if not counts or counts.keys() - lines.keys():
+            raise ValueError("请选择这份方案所需的材料")
+        if any(count is not None and (type(count) is not int or not 0 <= count <= 2**53 - 1) for count in counts.values()):
+            raise ValueError("材料数量必须是非负整数或留空")
+        names = Counter(line["name"] for line in lines.values())
+        updates = {
+            lines[key]["resource_id"]: (
+                lines[key]["name"] if names[lines[key]["name"]] == 1 else None,
+                count,
+            )
+            for key, count in counts.items()
+        }
+        inventory = self.accounts.get(snapshot_id)["snapshot"]["inventory"]
+        result = self.update_snapshot(snapshot_id, inventory_updates={"items": patch_inventory_items(inventory, updates)})
+        return {"snapshot_id": result["snapshot_id"], "previous_snapshot_id": snapshot_id}
 
     def export_snapshot(self, snapshot_id: str) -> dict:
         return self.accounts.export(snapshot_id)
