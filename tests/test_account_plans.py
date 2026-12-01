@@ -92,6 +92,24 @@ class AccountPlanPrototypeTests(unittest.TestCase):
         self.assertEqual(comparison["second"]["name"], "方案 B")
         self.assertEqual(comparison["material_differences"], [])
 
+    def test_plan_library_metadata_is_reversible_and_does_not_change_comparison_inputs(self):
+        store = PlanStore(self.root / "library.sqlite3")
+        plan_id = store.save({"resources": {"lines": []}}, name="原名称")
+        original = store.get(plan_id)
+        archived = store.update_library(plan_id, name="  新名称  ", archived=True)
+        self.assertEqual(archived["name"], "新名称")
+        self.assertIsNotNone(archived["archived_at"])
+        self.assertEqual(store.update_library(plan_id, archived=True)["archived_at"], archived["archived_at"])
+        self.assertEqual(store.list(include_archived=False), [])
+        self.assertEqual(store.compare(plan_id, plan_id)["first_hash"], original["input_hash"])
+        self.assertEqual(store.get(plan_id)["data"], original["data"])
+        self.assertIsNone(store.update_library(plan_id, archived=False)["archived_at"])
+        self.assertEqual(store.list(include_archived=False)[0]["name"], "新名称")
+        with self.assertRaisesRegex(ValueError, "归档状态"):
+            store.update_library(plan_id, archived=1)
+        with self.assertRaisesRegex(ValueError, "方案名称"):
+            store.update_library(plan_id, name=" ")
+
     def test_material_comparison_preserves_unknown_gaps_and_canonicalizes_ids(self):
         store = PlanStore(self.root / "comparison.sqlite3")
         first = store.save({"comparison": {"cost": {"lines": [

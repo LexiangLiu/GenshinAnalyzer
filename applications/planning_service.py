@@ -364,7 +364,7 @@ class PlanningService:
         return self.persistence.create(destination)
 
     def restore(self, backup_dir: str | Path) -> dict:
-        return self.persistence.restore(backup_dir, replace=True)
+        return self.persistence.restore(backup_dir, replace=True, prepare_accounts=PlanStore)
 
     def compare_plans(self, first_id: str, second_id: str) -> dict:
         return self.plans.compare(first_id, second_id)
@@ -385,7 +385,7 @@ class PlanningService:
         ):
             raise ValueError("未知养成决策查询")
         if plan_id is None:
-            plans = self.plans.list()
+            plans = self.plans.list(include_archived=False)
             if not plans:
                 raise ValueError("尚无可查询方案")
             plan_id = plans[0]["id"]

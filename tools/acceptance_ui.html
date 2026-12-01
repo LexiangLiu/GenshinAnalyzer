@@ -79,7 +79,7 @@
     #resource-loop-results, #resource-saved-list { overflow-wrap: anywhere; }
     #resource-plan-library { margin-top: 14px; }
     #resource-saved-list { display: grid; gap: 8px; margin-top: 10px; }
-    #resource-saved-list .button-row { margin-top: 8px; }
+    #resource-saved-list .button-row { margin-top: 8px; flex-wrap: wrap; }
     .material-comparison { overflow-x: auto; }
     .material-comparison table { width: 100%; min-width: 22rem; border-collapse: collapse; }
     .material-comparison th, .material-comparison td { text-align: left; padding: .45rem .35rem; border-bottom: 1px solid var(--line); }
@@ -548,6 +548,7 @@
             <label class="field">按方案名称搜索
               <input id="resource-plan-search" type="search" maxlength="80">
             </label>
+            <label><input id="resource-include-archived" type="checkbox"> 显示归档</label>
             <p id="resource-library-count" class="expectation-note" role="status"></p>
             <div id="resource-saved-list"></div>
           </details>
@@ -613,6 +614,19 @@
       <button id="detail-close" class="button secondary" type="button" aria-label="关闭详情">关闭</button>
     </div>
     <div id="detail-dialog-body" class="detail-dialog-body"></div>
+  </dialog>
+  <dialog id="resource-plan-library-dialog" class="detail-dialog" aria-labelledby="resource-plan-library-title">
+    <header class="detail-dialog-head">
+      <h3 id="resource-plan-library-title">管理方案</h3>
+      <button id="resource-plan-library-close" class="button secondary" type="button">关闭</button>
+    </header>
+    <form id="resource-plan-library-form" class="detail-dialog-body">
+      <label class="field">方案名称<input id="resource-plan-library-name" type="text" maxlength="80" required></label>
+      <label><input id="resource-plan-library-archive" type="checkbox"> 归档此方案</label>
+      <p class="expectation-note">归档后可从「显示归档」中打开或恢复。</p>
+      <div id="resource-plan-library-status" class="status" role="status"></div>
+      <div class="button-row"><button id="resource-plan-library-save" class="button" type="submit">保存更改</button></div>
+    </form>
   </dialog>
   <dialog id="resource-inventory-dialog" class="detail-dialog" aria-labelledby="resource-inventory-title">
     <header class="detail-dialog-head">
@@ -2643,7 +2657,8 @@
 
     function activateResourcePlan(result) {
       if (result.plan?.id) {
-        savedPlans.set(result.plan.id, result.plan);
+        const {id, name, created_at, archived_at} = result.plan;
+        savedPlans.set(id, {id, name, created_at, archived_at});
         updateSavedPlanControls();
       }
       renderResourcePlan(result);
@@ -2981,17 +2996,21 @@
 
     function updateSavedPlanControls() {
       const plans = orderedSavedPlans();
+      const includeArchived = byId("resource-include-archived").checked;
+      const selected = new Set(["first", "second"].map((field) => byId("resource-compare-" + field).value));
+      const choices = plans.filter((plan) => includeArchived || !plan.archived_at || selected.has(plan.id));
+      const labels = new Map();
+      for (const plan of choices) {
+        const label = plan.name + " · " + plan.created_at;
+        labels.set(label, (labels.get(label) || 0) + 1);
+      }
       for (const field of ["first", "second"]) {
         const select = byId("resource-compare-" + field);
         const previous = select.value;
-        const labels = new Map();
-        for (const plan of plans) {
+        select.replaceChildren(new Option("选择方案", ""), ...choices.map((plan) => {
           const label = plan.name + " · " + plan.created_at;
-          labels.set(label, (labels.get(label) || 0) + 1);
-        }
-        select.replaceChildren(new Option("选择方案", ""), ...plans.map((plan) => {
-          const label = plan.name + " · " + plan.created_at;
-          return new Option(labels.get(label) > 1 ? label + " · " + plan.id.slice(0, 8) : label, plan.id);
+          const identifier = labels.get(label) > 1 ? " · " + plan.id.slice(0, 8) : "";
+          return new Option(label + identifier + (plan.archived_at ? "（已归档）" : ""), plan.id);
         }));
         select.value = savedPlans.has(previous) ? previous : "";
       }
@@ -3018,7 +3037,8 @@
     }
 
     function renderSavedPlanLibrary() {
-      const plans = orderedSavedPlans();
+      const includeArchived = byId("resource-include-archived").checked;
+      const plans = orderedSavedPlans().filter((plan) => includeArchived || !plan.archived_at);
       const query = byId("resource-plan-search").value.trim().toLocaleLowerCase();
       const matches = plans.filter((plan) => plan.name.toLocaleLowerCase().includes(query));
       byId("resource-library-count").textContent = plans.length
@@ -3033,7 +3053,8 @@
         name.textContent = plan.name;
         const detail = document.createElement("div");
         detail.className = "expectation-note";
-        detail.textContent = plan.created_at + " · " + plan.id.slice(0, 8);
+        detail.textContent = plan.created_at + " · " + plan.id.slice(0, 8)
+          + (plan.archived_at ? " · 已归档" : "");
         const actions = document.createElement("div");
         actions.className = "button-row";
         const open = document.createElement("button");
@@ -3054,6 +3075,13 @@
           });
           actions.append(use);
         }
+        const manage = document.createElement("button");
+        manage.type = "button";
+        manage.className = "button secondary";
+        manage.textContent = "管理";
+        manage.setAttribute("aria-label", "管理" + plan.name);
+        manage.addEventListener("click", () => editSavedPlan(plan));
+        actions.append(manage);
         card.append(name, detail, actions);
         content.append(card);
       }
@@ -3081,6 +3109,58 @@
       void refreshSavedPlans();
     });
     byId("resource-plan-search").addEventListener("input", renderSavedPlanLibrary);
+    byId("resource-include-archived").addEventListener("change", updateSavedPlanControls);
+    let managedPlan = null;
+    const libraryDialog = byId("resource-plan-library-dialog");
+    const librarySave = byId("resource-plan-library-save");
+    const libraryClose = byId("resource-plan-library-close");
+
+    function editSavedPlan(plan) {
+      managedPlan = plan;
+      byId("resource-plan-library-name").value = plan.name;
+      byId("resource-plan-library-archive").checked = Boolean(plan.archived_at);
+      setStatus("resource-plan-library-status", "");
+      libraryDialog.showModal();
+    }
+
+    libraryClose.addEventListener("click", () => libraryDialog.close());
+    libraryDialog.addEventListener("cancel", (event) => {
+      if (librarySave.disabled) event.preventDefault();
+    });
+    byId("resource-plan-library-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const previous = managedPlan;
+      const name = byId("resource-plan-library-name").value.trim();
+      const archived = byId("resource-plan-library-archive").checked;
+      const changes = {plan_id: previous.id};
+      if (name !== previous.name) changes.name = name;
+      if (archived !== Boolean(previous.archived_at)) changes.archived = archived;
+      if (changes.name === undefined && changes.archived === undefined) {
+        libraryDialog.close();
+        return;
+      }
+      librarySave.disabled = true;
+      libraryClose.disabled = true;
+      try {
+        const {plan} = await post("/api/resource-plans/library", changes);
+        ++savedPlanRequest;
+        savedPlans.set(plan.id, plan);
+        if (state.resourcePlan?.plan_id === plan.id) {
+          state.resourcePlan.name = plan.name;
+          byId("resource-plan-results").querySelector("h3").textContent = plan.name;
+        }
+        updateSavedPlanControls();
+        libraryDialog.close();
+        const status = changes.archived === undefined ? "已保存方案名称。"
+          : changes.archived ? "已归档方案。" : "已取消归档。";
+        setStatus("resource-loop-status", status);
+      } catch (error) {
+        setStatus("resource-plan-library-status", error.message, true);
+      } finally {
+        librarySave.disabled = false;
+        libraryClose.disabled = false;
+      }
+    });
     for (const field of ["first", "second"]) {
       byId("resource-compare-" + field).addEventListener("change", updatePlanCompareButton);
     }

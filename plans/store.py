@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS growth_plans (
     data TEXT NOT NULL,
     input_hash TEXT NOT NULL,
     schema_version INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    archived_at TEXT
 );
 """
 
@@ -61,9 +62,12 @@ class PlanStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             db.executescript(_SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
             columns = {row[1] for row in db.execute("PRAGMA table_info(growth_plans)").fetchall()}
             if "schema_version" not in columns:
                 db.execute("ALTER TABLE growth_plans ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1")
+            if "archived_at" not in columns:
+                db.execute("ALTER TABLE growth_plans ADD COLUMN archived_at TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_growth_plans_created ON growth_plans(created_at)")
 
     @contextmanager
@@ -106,7 +110,7 @@ class PlanStore:
         with self._connect() as db:
             db.row_factory = sqlite3.Row
             row = db.execute(
-                "SELECT id, name, account_snapshot_id, goal_id, data, input_hash, created_at "
+                "SELECT id, name, account_snapshot_id, goal_id, data, input_hash, created_at, archived_at "
                 "FROM growth_plans WHERE id = ?",
                 (plan_id,),
             ).fetchone()
@@ -123,16 +127,43 @@ class PlanStore:
             "data": data,
             "input_hash": row["input_hash"],
             "created_at": row["created_at"],
+            "archived_at": row["archived_at"],
         }
 
-    def list(self) -> list[dict]:
+    def list(self, *, include_archived: bool = True) -> list[dict]:
         with self._connect() as db:
             db.row_factory = sqlite3.Row
             rows = db.execute(
-                "SELECT id, name, account_snapshot_id, goal_id, input_hash, created_at "
-                "FROM growth_plans ORDER BY created_at DESC"
+                "SELECT id, name, account_snapshot_id, goal_id, input_hash, created_at, archived_at "
+                "FROM growth_plans WHERE (? OR archived_at IS NULL) ORDER BY created_at DESC, rowid DESC",
+                (include_archived,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def update_library(self, plan_id: str, *, name: str | None = None, archived: bool | None = None) -> dict:
+        if name is not None:
+            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+                raise ValueError("方案名称须为 1 至 80 个字符")
+            name = name.strip()
+        if archived is not None and type(archived) is not bool:
+            raise ValueError("归档状态须为布尔值")
+        if name is None and archived is None:
+            raise ValueError("没有方案资料变更")
+        with self._connect() as db:
+            db.row_factory = sqlite3.Row
+            db.execute(
+                "UPDATE growth_plans SET name = COALESCE(?, name), archived_at = "
+                "CASE WHEN ? IS NULL THEN archived_at WHEN ? THEN COALESCE(archived_at, CURRENT_TIMESTAMP) "
+                "ELSE NULL END WHERE id = ?",
+                (name, archived, archived, plan_id),
+            )
+            row = db.execute(
+                "SELECT id, name, account_snapshot_id, goal_id, input_hash, created_at, archived_at "
+                "FROM growth_plans WHERE id = ?", (plan_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("养成方案不存在")
+            return dict(row)
 
     @staticmethod
     def _summary(plan: dict) -> dict:
@@ -145,6 +176,7 @@ class PlanStore:
             "account_snapshot_id": plan["account_snapshot_id"],
             "goal_id": plan["goal_id"],
             "created_at": plan["created_at"],
+            "archived_at": plan["archived_at"],
             "cost": comparison.get("cost", {}),
             "expected_benefit": comparison.get("expected_benefit", "unknown"),
             "risk": comparison.get("risk", {"interval": "unknown"}),

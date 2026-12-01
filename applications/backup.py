@@ -8,6 +8,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Callable
 
 
 def _sha256(path: Path) -> str:
@@ -99,7 +100,10 @@ class PersistenceBackup:
             "manifest": manifest,
         }
 
-    def restore(self, backup_dir: str | Path, *, replace: bool = False) -> dict:
+    def restore(
+        self, backup_dir: str | Path, *, replace: bool = False,
+        prepare_accounts: Callable[[Path], object] | None = None,
+    ) -> dict:
         if not replace:
             raise ValueError("恢复需要 replace=True；不会静默覆盖现有持久化")
         backup_dir = Path(backup_dir)
@@ -131,6 +135,9 @@ class PersistenceBackup:
                 check = _quick_check(staged)
                 if not check["ok"]:
                     raise ValueError(f"备份数据库损坏：{name}：{check['reason']}")
+
+            if prepare_accounts is not None and self.accounts_db.name in files:
+                prepare_accounts(staging / self.accounts_db.name)
 
             for name in files:
                 target = self.root / name

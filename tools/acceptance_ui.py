@@ -1405,6 +1405,13 @@ class AcceptanceService:
             raise ValueError("材料库存更新必须按资源标识填写")
         return self._planning.update_plan_material_counts(payload["plan_id"], payload["counts"])
 
+    def update_resource_plan_library(self, payload: object) -> dict[str, Any]:
+        if not isinstance(payload, dict) or not isinstance(payload.get("plan_id"), str):
+            raise ValueError("请提供有效的 plan_id")
+        return {"plan": self._planning.plans.update_library(
+            payload["plan_id"], name=payload.get("name"), archived=payload.get("archived"),
+        )}
+
     def compare_resource_plans(self, payload: object) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("请求内容必须是 JSON 对象")
@@ -2386,6 +2393,7 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
             "/api/account-state-update": self.server.service.update_account_state,
             "/api/recalculate-resource-plan": self.server.service.recalculate_resource_plan,
             "/api/resource-plans/compare": self.server.service.compare_resource_plans,
+            "/api/resource-plans/library": self.server.service.update_resource_plan_library,
             "/api/decision-query": self.server.service.decision_query,
         }
         action = actions.get(route)

@@ -1,6 +1,8 @@
+import sqlite3
 import tempfile
 import unittest
 from collections import Counter
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -705,6 +707,21 @@ class ResourcePlanningTests(unittest.TestCase):
                 restored_service.accounts.get(snapshot_id)["name"],
                 "备份前账号",
             )
+
+    def test_restoring_a_pre_archive_backup_migrates_before_it_is_used(self):
+        service = PlanningService(self.root / "state")
+        plan_id = service.plans.save({"resources": {"lines": []}}, name="历史方案")
+        with closing(sqlite3.connect(service.plans.path)) as db:
+            db.executescript(
+                "CREATE TABLE old_plans AS SELECT id, name, account_snapshot_id, goal_id, data, "
+                "input_hash, schema_version, created_at FROM growth_plans;"
+                "DROP TABLE growth_plans;"
+                "ALTER TABLE old_plans RENAME TO growth_plans;"
+            )
+        backup = service.backup(self.root / "backup")
+        service.restore(backup["backup_dir"])
+        self.assertIsNone(service.plans.get(plan_id)["archived_at"])
+        self.assertIsNotNone(service.plans.update_library(plan_id, archived=True)["archived_at"])
 
     def test_backup_restore_requires_explicit_replace_and_valid_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
