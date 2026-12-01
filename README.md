@@ -13,7 +13,7 @@ genshin-analyzer
 
 从源码目录开发时可用 `python -m pip install .`。安装同时提供 `artifact-sim` 命令。Web 界面在本机浏览器打开，账号数据保存在本地。运行需要 Genshin Optimizer 伤害桥的功能时，另需在 `PATH` 上提供 Node.js 24 或更新版本。
 
-[公开养成素材日历](https://lexiangliu.github.io/GenshinAnalyzer/) 可按星期、地区、用途和素材名称查询天赋与武器突破素材。本地应用负责私人账号与养成方案。日历从仓库的同一份离线图鉴生成，可用 `python -m tools.build_material_calendar --output build/material-calendar` 重建。
+[公开养成素材日历](https://lexiangliu.github.io/GenshinAnalyzer/) 可按星期、地区、用途和素材名称查询天赋与武器突破素材。可在浏览器内收藏并筛选素材，也可复制当前筛选链接。本地应用负责私人账号与养成方案。日历从仓库的同一份离线图鉴生成，可用 `python -m tools.build_material_calendar --output build/material-calendar` 重建。
 
 ## 模块和调用入口
 

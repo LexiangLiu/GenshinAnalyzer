@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import shutil
 from pathlib import Path
 
 from data.references import game_data_info, list_game_records
@@ -20,8 +20,11 @@ def build_calendar(output: Path) -> dict:
     materials.sort(key=lambda row: (row["schedule"]["domain_id"], row["rarity"] or 0, row["resource_id"]))
     data = {"game_version": game_data_info()["game_version"], "weekdays": WEEKDAYS, "materials": materials}
     output.mkdir(parents=True, exist_ok=True)
-    for source, destination in (("material_calendar.html", "index.html"), ("material_calendar.js", "calendar.js")):
-        shutil.copyfile(Path(__file__).with_name(source), output / destination)
+    javascript = Path(__file__).with_name("material_calendar.js").read_bytes()
+    revision = hashlib.sha256(javascript).hexdigest()[:12]
+    page = Path(__file__).with_name("material_calendar.html").read_text(encoding="utf-8")
+    (output / "index.html").write_text(page.replace('src="calendar.js"', f'src="calendar.js?v={revision}"'), encoding="utf-8")
+    (output / "calendar.js").write_bytes(javascript)
     (output / "materials.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return data
 

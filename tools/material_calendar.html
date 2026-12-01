@@ -35,8 +35,19 @@
     .domain .meta { margin: .23rem 0 .55rem; font-size: .84rem; color: #bdcdcd; }
     .domain .days { color: #afebd3; font-size: .88rem; margin: 0; }
     .domain ul { padding: 0; margin: .7rem 0 0; list-style: none; }
-    .domain li { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .36rem 0; border-top: 1px solid #334c4d; }
-    .domain li span:last-child { color: #cbbd8e; white-space: nowrap; font-size: .84rem; }
+    .domain li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .5rem; padding: .24rem 0; border-top: 1px solid #334c4d; }
+    .domain li span { overflow-wrap: anywhere; }
+    .domain .rarity { color: #cbbd8e; white-space: nowrap; font-size: .84rem; }
+    .calendar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin-top: 1rem; }
+    .calendar-actions label { display: flex; align-items: center; gap: .45rem; }
+    .calendar-actions input[type=checkbox] { width: auto; accent-color: #75bfa6; }
+    .calendar-actions button, .favorite-button { padding: .36rem .65rem; border: 1px solid #405d61; border-radius: .4rem; background: #1b3439; color: #e4eeee; font: inherit; cursor: pointer; }
+    .calendar-actions button:disabled { opacity: .6; cursor: default; }
+    .favorite-button { min-width: 2.2rem; min-height: 2.2rem; padding: 0; font-size: 1.2rem; line-height: 1; }
+    .favorite-button[aria-pressed=true] { color: #efca77; border-color: #967c49; background: #453629; }
+    #calendar-feedback { width: 100%; color: #bbd2d2; font-size: .9rem; margin: 0; }
+    #calendar-feedback:empty { display: none; }
+    #calendar-share-url { width: 100%; }
     footer { color: #aebfc1; border-top: 1px solid #34514f; padding: 1.2rem 0 2.2rem; font-size: .9rem; }
     @media(max-width: 50rem) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media(max-width: 23rem) { .filters { grid-template-columns: 1fr; } }
@@ -61,6 +72,12 @@
       <label><span>星期</span><select id="day" disabled><option value="">全部日期</option></select></label>
       <label><span>地区</span><select id="region" disabled><option value="">全部地区</option></select></label>
       <label><span>用途</span><select id="purpose" disabled><option value="">全部用途</option></select></label>
+    </div>
+    <div class="calendar-actions">
+      <label><input id="favorites-only" type="checkbox" disabled> 仅看收藏</label>
+      <button id="calendar-share" type="button" disabled>复制筛选链接</button>
+      <p id="calendar-feedback" role="status"></p>
+      <input id="calendar-share-url" type="url" aria-label="筛选链接" readonly hidden>
     </div>
     <p id="result-status" role="status">正在加载离线图鉴…</p>
     <section class="cards" id="results" aria-label="秘境查询结果"></section>
