@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
+from uuid import uuid4
 
 from account import AccountSnapshot, CharacterState
 from account import import_account_snapshot, import_account_snapshot_batch
@@ -544,6 +545,33 @@ class ResourcePlanningTests(unittest.TestCase):
                 "source": {"kind": "manual"},
                 "characters": [],
             })
+
+    def test_selected_snapshot_batch_is_atomic_and_retryable(self):
+        service = PlanningService(self.root)
+        first = {"name": "甲", "source": {"kind": "manual"}, "characters": []}
+        second = {"name": "乙", "source": {"kind": "manual"}, "characters": []}
+        request = {"request_id": str(uuid4()), "snapshots": [first, second]}
+        with self.assertRaisesRegex(ValueError, "第 2 项"):
+            service.save_snapshot_batch({**request, "snapshots": [first, {}]})
+        self.assertEqual(service.accounts.list(), [])
+        with closing(sqlite3.connect(service.accounts.path)) as db, db:
+            db.execute(
+                "CREATE TRIGGER force_import_failure BEFORE INSERT ON account_snapshots "
+                "WHEN NEW.name = '乙' BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            service.save_snapshot_batch(request)
+        self.assertEqual(service.accounts.list(), [])
+        with closing(sqlite3.connect(service.accounts.path)) as db, db:
+            db.execute("DROP TRIGGER force_import_failure")
+        outcome = service.save_snapshot_batch(request)
+        self.assertEqual([row["name"] for row in outcome["saved"]], ["甲", "乙"])
+        reopened = PlanningService(self.root)
+        self.assertEqual(reopened.save_snapshot_batch(request), outcome)
+        self.assertEqual(len(reopened.accounts.list()), 2)
+        with self.assertRaisesRegex(ValueError, "此批次已保存"):
+            reopened.save_snapshot_batch({**request, "snapshots": [first]})
+        self.assertEqual(len(reopened.accounts.list()), 2)
 
     def test_batch_account_import_reports_partial_success_and_duplicates(self):
         valid = {

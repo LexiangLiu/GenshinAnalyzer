@@ -1296,6 +1296,9 @@ class AcceptanceService:
     def import_account_snapshot_batch(self, payload: object) -> dict[str, Any]:
         return import_account_snapshot_batch(payload)
 
+    def save_account_snapshot_batch(self, payload: object) -> dict[str, Any]:
+        return self._planning.save_snapshot_batch(payload)
+
     def export_account_snapshot(self, payload: object) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("请求内容必须是 JSON 对象")
@@ -2386,6 +2389,7 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
             "/api/resource-plan/material-counts": self.server.service.update_plan_material_counts,
             "/api/account-import": self.server.service.import_account_snapshot,
             "/api/account-import-batch": self.server.service.import_account_snapshot_batch,
+            "/api/account-import-batch/save": self.server.service.save_account_snapshot_batch,
             "/api/account-export": self.server.service.export_account_snapshot,
             "/api/account-snapshot-import": self.server.service.import_persisted_account_snapshot,
             "/api/persistence/backup": self.server.service.persistence_backup,
@@ -2401,7 +2405,9 @@ class AcceptanceRequestHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "未找到接口"})
             return
         try:
-            if route in ("/api/account-import", "/api/account-import-batch", "/api/account-snapshot-import"):
+            if route == "/api/account-import-batch/save":
+                payload = self._read_json(SNAPSHOT_IMPORT_LIMIT + 512)
+            elif route in ("/api/account-import", "/api/account-import-batch", "/api/account-snapshot-import"):
                 payload = self._read_json(SNAPSHOT_IMPORT_LIMIT)
             else:
                 payload = self._read_json()

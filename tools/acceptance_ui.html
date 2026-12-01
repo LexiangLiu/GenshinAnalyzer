@@ -499,6 +499,12 @@
             <button id="account-import-button" class="button" type="button">校验并保存本地快照</button>
           </div>
           <div id="account-import-status" class="status" role="status"></div>
+          <fieldset id="account-batch-preview" class="domain-card hidden">
+            <legend>批量导入预览</legend>
+            <div id="account-batch-items"></div>
+            <ul id="account-batch-rejected"></ul>
+            <div class="button-row"><button id="account-batch-save" class="button" type="button" disabled>保存选中的快照</button></div>
+          </fieldset>
           <label class="field">养成方案的账号
             <select id="resource-source">
               <option value="">选择已保存的快照或生成模拟账号</option>
@@ -3464,6 +3470,78 @@
     byId("account-refresh-button").addEventListener("click", () => refreshSnapshots());
 
     let snapshotFileRead = 0;
+    let accountBatch = null;
+    let accountInputRevision = 0;
+    const batchPreview = byId("account-batch-preview");
+    const batchItems = byId("account-batch-items");
+    const batchSave = byId("account-batch-save");
+
+    function clearAccountBatch() {
+      ++accountInputRevision;
+      accountBatch = null;
+      batchPreview.classList.add("hidden");
+    }
+
+    function updateBatchSave() {
+      const count = batchItems.querySelectorAll("input:checked").length;
+      batchSave.disabled = count === 0;
+      batchSave.textContent = count ? "保存选中的 " + count + " 份快照" : "保存选中的快照";
+    }
+
+    function renderAccountBatch(payload, report) {
+      accountBatch = {snapshots: payload.snapshots, names: new Map(), requests: new Map()};
+      batchItems.replaceChildren();
+      const accepted = document.createDocumentFragment();
+      for (const item of report.accepted) {
+        accountBatch.names.set(item.index, item.name);
+        const label = document.createElement("label");
+        label.className = "roster-main snapshot-character";
+        const choice = document.createElement("input");
+        choice.type = "checkbox";
+        choice.value = item.index;
+        choice.checked = true;
+        const description = document.createElement("span");
+        description.textContent = (item.index + 1) + ". " + item.name
+          + " · " + item.snapshot.characters.length + " 位角色";
+        label.append(choice, description);
+        accepted.append(label);
+      }
+      batchItems.append(accepted);
+      const rejected = byId("account-batch-rejected");
+      rejected.replaceChildren(...report.rejected.map((item) => {
+        const line = document.createElement("li");
+        line.textContent = "第 " + (item.index + 1) + " 项：" + item.error;
+        return line;
+      }));
+      rejected.hidden = !report.rejected.length;
+      batchPreview.classList.remove("hidden");
+      updateBatchSave();
+    }
+
+    byId("account-import-json").addEventListener("input", clearAccountBatch);
+    batchItems.addEventListener("change", updateBatchSave);
+    batchSave.addEventListener("click", async () => {
+      const batch = accountBatch;
+      const indices = [...batchItems.querySelectorAll("input:checked")].map((input) => Number(input.value));
+      if (!batch || !indices.length) return;
+      const key = indices.join(",");
+      if (!batch.requests.has(key)) batch.requests.set(key, crypto.randomUUID());
+      batchPreview.disabled = true;
+      try {
+        const result = await post("/api/account-import-batch/save", {
+          request_id: batch.requests.get(key),
+          snapshots: indices.map((index) => ({...batch.snapshots[index], name: batch.names.get(index)}))
+        });
+        if (accountBatch === batch) clearAccountBatch();
+        setStatus("account-import-status", "已批量保存 " + result.saved.length + " 份快照。");
+        await refreshSnapshots(result.saved[0]?.snapshot_id);
+      } catch (error) {
+        setStatus("account-import-status", error.message, true);
+      } finally {
+        batchPreview.disabled = false;
+      }
+    });
+
     byId("account-import-file").addEventListener("change", async (event) => {
       const request = ++snapshotFileRead;
       const file = event.target.files[0];
@@ -3477,6 +3555,7 @@
         const source = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
         if (request !== snapshotFileRead) return;
         JSON.parse(source);
+        clearAccountBatch();
         byId("account-import-json").value = source;
         setStatus("account-import-status", `已读取 ${file.name}。检查内容后可校验并保存。`);
       } catch {
@@ -3485,6 +3564,7 @@
     });
 
     byId("account-template-button").addEventListener("click", () => {
+      clearAccountBatch();
       byId("account-import-json").value = JSON.stringify({
         name: "我的账号",
         source: {kind: "manual"},
@@ -3502,6 +3582,8 @@
     byId("account-import-button").addEventListener("click", async () => {
       let payload;
       const button = byId("account-import-button");
+      clearAccountBatch();
+      const revision = accountInputRevision;
       try {
         payload = JSON.parse(byId("account-import-json").value);
       } catch (error) {
@@ -3511,11 +3593,13 @@
       setStatus("account-import-status", "正在校验本地快照…");
       button.disabled = true;
       try {
-        if (payload?.snapshots) {
+        if (payload?.snapshots !== undefined) {
           const result = await post("/api/account-import-batch", payload);
+          if (revision !== accountInputRevision) return;
+          renderAccountBatch(payload, result);
           setStatus(
             "account-import-status",
-            `批量校验完成：接受 ${result.counts.accepted}，拒绝 ${result.counts.rejected}。请逐个提交要保存的快照。`
+            `批量校验完成：接受 ${result.counts.accepted}，拒绝 ${result.counts.rejected}。可勾选要保存的条目。`
           );
         } else {
           const result = await post("/api/account-import", payload);
@@ -3541,6 +3625,7 @@
           snapshot_id: id,
         });
         const source = JSON.stringify(result, null, 2);
+        clearAccountBatch();
         byId("account-import-json").value = source;
         downloadText(`${source}\n`, `genshin-account-${id.slice(0, 8)}.json`, "application/json;charset=utf-8");
         setStatus("account-import-status", "已下载当前快照 JSON，也可从文本框复制。");

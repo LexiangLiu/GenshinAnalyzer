@@ -7,10 +7,11 @@ import json
 import sqlite3
 from collections import Counter
 from contextlib import contextmanager
+from uuid import UUID
 
 from account.models import AccountSnapshot, CharacterState
 from account.store import AccountStore
-from account.importer import import_account_snapshot
+from account.importer import account_snapshot_import_name, import_account_snapshot, import_account_snapshot_batch
 from data.references import game_data_info
 from goals.models import AccountGoal
 from goals.store import GoalStore
@@ -346,16 +347,31 @@ class PlanningService:
         self, payload: Mapping[str, object], name: str | None = None, *, default_name: str = "导入账号快照",
     ) -> dict:
         snapshot = import_account_snapshot(payload)
-        metadata = payload.get("metadata") if payload.get("export_format") == "genshin-analyzer-account" else None
-        exported_name = metadata.get("name") if isinstance(metadata, Mapping) else None
         snapshot_id = self.accounts.save(
             snapshot,
-            str(name or exported_name or default_name),
+            str(name or account_snapshot_import_name(payload, default_name)),
         )
         return {
             "snapshot_id": snapshot_id,
             "snapshot": self.accounts.get(snapshot_id),
         }
+
+    def save_snapshot_batch(self, payload: object) -> dict:
+        if not isinstance(payload, Mapping) or not isinstance(payload.get("request_id"), str):
+            raise ValueError("批量保存需要有效的批次标识")
+        try:
+            request_id = str(UUID(payload["request_id"]))
+        except ValueError as exc:
+            raise ValueError("批次标识无效") from exc
+        checked = import_account_snapshot_batch(payload)
+        if checked["rejected"]:
+            first = checked["rejected"][0]
+            raise ValueError(f"第 {first['index'] + 1} 项未通过校验：{first['error']}")
+        if not checked["accepted"]:
+            raise ValueError("请至少选择一份有效快照")
+        rows = [(item["name"], AccountSnapshot.from_dict(item["snapshot"])) for item in checked["accepted"]]
+        ids = self.accounts.save_import_batch(request_id, rows)
+        return {"saved": [{"snapshot_id": saved_id, "name": name} for saved_id, (name, _) in zip(ids, rows)]}
 
     def health(self) -> dict:
         return self.persistence.health()

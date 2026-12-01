@@ -5,6 +5,12 @@ from typing import Mapping
 from .models import AccountSnapshot
 
 
+def account_snapshot_import_name(payload: Mapping[str, object], default: str) -> str:
+    metadata = payload.get("metadata") if payload.get("export_format") == "genshin-analyzer-account" else None
+    exported_name = metadata.get("name") if isinstance(metadata, Mapping) else None
+    return str(payload.get("name") or exported_name or default)
+
+
 def import_account_snapshot(payload: object) -> AccountSnapshot:
     """Validate a structured local account snapshot; never call an external API."""
     if not isinstance(payload, Mapping):
@@ -87,6 +93,7 @@ def import_account_snapshot_batch(payload: object) -> dict:
                 seen_sources.add(source_key)
             accepted.append({
                 "index": index,
+                "name": account_snapshot_import_name(row, f"导入账号 {index + 1}"),
                 "snapshot": snapshot.to_dict(),
             })
         except (KeyError, TypeError, ValueError) as exc:

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Sequence
 from uuid import uuid4
 
 from .models import AccountSnapshot
@@ -51,6 +53,35 @@ class AccountStore:
                 (snapshot_id, name, json.dumps(snapshot.to_dict(), ensure_ascii=False)),
             )
         return snapshot_id
+
+    def save_import_batch(
+        self, request_id: str, snapshots: Sequence[tuple[str, AccountSnapshot]],
+    ) -> list[str]:
+        rows = [(name, json.dumps(snapshot.to_dict(), sort_keys=True, ensure_ascii=False)) for name, snapshot in snapshots]
+        digest = hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode("utf-8")).hexdigest()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS account_import_receipts "
+                "(request_id TEXT PRIMARY KEY, digest TEXT NOT NULL, snapshot_ids TEXT NOT NULL)"
+            )
+            receipt = db.execute(
+                "SELECT digest, snapshot_ids FROM account_import_receipts WHERE request_id = ?", (request_id,),
+            ).fetchone()
+            if receipt is not None:
+                if receipt[0] != digest:
+                    raise ValueError("此批次已保存，请重新预览后再更改所选快照")
+                return json.loads(receipt[1])
+            ids = [str(uuid4()) for _ in rows]
+            db.executemany(
+                "INSERT INTO account_snapshots (id, name, data) VALUES (?, ?, ?)",
+                ((snapshot_id, name, data) for snapshot_id, (name, data) in zip(ids, rows)),
+            )
+            db.execute(
+                "INSERT INTO account_import_receipts (request_id, digest, snapshot_ids) VALUES (?, ?, ?)",
+                (request_id, digest, json.dumps(ids)),
+            )
+        return ids
 
     def update(self, snapshot_id: str, snapshot: AccountSnapshot, name: str | None = None) -> None:
         with self._connect() as db:
